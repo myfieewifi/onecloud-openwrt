@@ -1,0 +1,10 @@
+# Add your custom package feeds in customfeeds.list instead.
+#
+# 官方 downloads.openwrt.org 没有 amlogic/meson8b 这个 target，也没给
+# arm_cortex-a5_neon-vfpv4 出通用包；下面这个源是解锁版镜像（与设备出厂固件
+# 同一套源，包已按本架构编译好，并被 openwrt-25.12.pem 签名）。
+# 实测在这台 192.168.123.23 上可用。
+https://jkkk.cc.cd/arm_cortex-a5_neon-vfpv4/base/packages.adb
+https://jkkk.cc.cd/arm_cortex-a5_neon-vfpv4/kmod/packages.adb
+https://jkkk.cc.cd/arm_cortex-a5_neon-vfpv4/luci/packages.adb
+https://jkkk.cc.cd/arm_cortex-a5_neon-vfpv4/packages/packages.adb

@@ -1,0 +1,90 @@
+#!/bin/sh
+# First boot defaults for OneCloud (Amlogic S805 / meson8b).
+# uci-defaults removes this after it succeeds, but every sysupgrade brings it
+# back; the flag in /etc/config/onecloud (kept by sysupgrade) stops it from
+# resetting the owner's settings again.
+[ "$(uci -q get onecloud.settings.initialized)" = 1 ] && exit 0
+
+# zram swap: half of RAM, lz4 (the A5 cores are slow, ratio matters less
+# than speed). Unsupported algorithms are ignored by the init script.
+uci -q set system.@system[0].zram_size_mb='512'
+uci -q set system.@system[0].zram_comp_algo='lz4'
+
+# Asia/Shanghai. Set here, not by sed on config_generate: OpenWrt 25.12 uses
+# timezone='GMT0' / zonename='UTC', so a 'timezone=UTC' substitution misses.
+uci -q set system.@system[0].timezone='CST-8'
+uci -q set system.@system[0].zonename='Asia/Shanghai'
+
+# Domestic NTP servers, reachable without a proxy.
+uci -q get system.ntp >/dev/null || uci set system.ntp=timeserver
+uci -q delete system.ntp.server
+uci add_list system.ntp.server='ntp.aliyun.com'
+uci add_list system.ntp.server='ntp.tencent.com'
+uci add_list system.ntp.server='time1.cloud.tencent.com'
+uci add_list system.ntp.server='cn.pool.ntp.org'
+uci set system.ntp.enabled='1'
+uci -q set system.ntp.enable_server='1'
+
+uci -q set luci.main.lang='zh_cn'
+
+uci -q set dhcp.@dnsmasq[0].cachesize='10000'
+uci -q commit dhcp
+
+# 上网走上游主路由：静态默认路由 + DNS 指向网关。这台机器在现网里是
+# 192.168.123.0/24 的一个客户端（网关 192.168.123.1），出厂固件也是这么配的。
+if [ -z "$(uci -q get network.lan.gateway)" ]; then
+	uci -q set network.lan.gateway='192.168.123.1'
+	uci -q set network.lan.dns='192.168.123.1'
+	uci -q commit network
+fi
+
+
+uci -q commit system
+uci -q commit luci
+
+/etc/init.d/irqbalance enable 2>/dev/null
+
+# The OneCloud has a single onboard gigabit port, so WAN has to come from a
+# USB NIC or a tethered phone. Pre-create it on eth1; if nothing is plugged in
+# the interface simply stays down and the LAN keeps working.
+if ! uci -q get network.wan >/dev/null; then
+	uci -q set network.wan=interface
+	uci -q set network.wan.proto='dhcp'
+	uci -q set network.wan.device='eth1'
+	uci -q set network.wan.metric='10'
+	uci -q set network.wan6=interface
+	uci -q set network.wan6.proto='dhcpv6'
+	uci -q set network.wan6.device='eth1'
+	uci -q set network.wan6.reqaddress='try'
+	uci -q set network.wan6.reqprefix='auto'
+	uci -q set network.wan6.metric='10'
+	uci -q commit network
+fi
+
+# Docker: 1 GB RAM box. Daemon and old containers live on the eMMC; point the
+# data root at /opt/docker so a mounted data partition can take the weight.
+if [ -x /etc/init.d/dockerd ]; then
+	mkdir -p /opt/docker
+	uci -q set dockerd.globals.data_root='/opt/docker'
+	# 容器日志用 local 驱动：json-file 在 eMMC 上越滚越大，还伤寿命
+	uci -q set dockerd.globals.log_driver='local'
+	uci -q commit dockerd
+	/etc/init.d/dockerd enable
+fi
+
+# Nikki (mihomo) stays off until the owner adds a subscription and turns it on.
+if [ -x /etc/init.d/nikki ]; then
+	uci -q set nikki.@nikki[0].enabled='0'
+	uci -q commit nikki
+	/etc/init.d/nikki enable 2>/dev/null
+fi
+
+# Flow offloading is deliberately left off: software offload moves
+# established flows into a flowtable that bypasses the netfilter path, which
+# breaks fwmark-based transparent proxying (Nikki tproxy).
+
+touch /etc/config/onecloud
+uci set onecloud.settings='onecloud'
+uci set onecloud.settings.initialized='1'
+uci commit onecloud
+exit 0

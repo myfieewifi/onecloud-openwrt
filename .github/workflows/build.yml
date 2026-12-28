@@ -1,0 +1,241 @@
+name: build-onecloud
+
+# 玩客云一代（Amlogic S805 / meson8b）OpenWrt 25.12 + Nikki(mihomo) + Docker
+# 手动运行、改配置推送、每月 1 日自动跑三种触发方式
+
+on:
+  workflow_dispatch:
+    inputs:
+      lan_ip:
+        description: 'LAN IP（默认对齐现网 192.168.123.23）'
+        required: false
+        default: '192.168.123.23'
+      rootfs_mb:
+        description: 'rootfs 分区大小 (MiB)，默认按实测 eMMC 出满 7000'
+        required: false
+        default: '7000'
+  push:
+    branches: [ main ]
+    paths:
+      - 'config/**'
+      - 'files/**'
+      - 'target/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+  schedule:
+    - cron: '0 20 1 * *'
+
+env:
+  TZ: Asia/Shanghai
+  REPO_URL: https://github.com/openwrt/openwrt
+  REPO_BRANCH: openwrt-25.12
+  AMLIMG_VERSION: v0.3.1
+  UBOOT_URL: https://github.com/hzyitc/u-boot-onecloud/releases/download/build-20221028-0940/eMMC.burn.img
+  LAN_IP: ${{ github.event.inputs.lan_ip || '192.168.123.23' }}
+  ROOTFS_MB: ${{ github.event.inputs.rootfs_mb || '7000' }}
+
+jobs:
+  build:
+    name: 编译固件
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 腾磁盘 + 装编译依赖
+        run: |
+          set -e
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/powershell \
+                      /usr/local/lib/node_modules /usr/lib/jvm
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential libncurses-dev zlib1g-dev gawk git gettext libssl-dev \
+            xsltproc rsync wget unzip python3 python3-setuptools python3-ply \
+            python3-pyelftools swig file bison flex bc patch libelf-dev cpio \
+            subversion device-tree-compiler upx-ucl android-sdk-libsparse-utils \
+            qemu-utils zstd
+          df -hT /
+
+      - name: 克隆 OpenWrt 核心
+        run: |
+          set -e
+          git clone --depth 1 --branch "${REPO_BRANCH}" "${REPO_URL}" openwrt
+          echo "CORE=$(git -C openwrt log -1 --format='%h %ad' --date=short)" >> "$GITHUB_ENV"
+
+      - name: 叠加 meson8b 目标与板级文件
+        run: |
+          set -e
+          cp -a target openwrt/
+          cp -a files/. openwrt/files/
+          test -f openwrt/target/linux/amlogic/meson8b/target.mk
+          test -f openwrt/files/etc/uci-defaults/99-onecloud
+
+      - name: 准备 feeds
+        working-directory: ./openwrt
+        run: |
+          set -e
+          bash "${GITHUB_WORKSPACE}/scripts/diy-part1.sh"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          test -d package/feeds/nikki/nikki
+          test -d package/feeds/nikki/mihomo-meta
+          test -d package/feeds/packages/dockerd
+
+      - name: 生成 .config
+        working-directory: ./openwrt
+        run: |
+          set -e
+          cp "${GITHUB_WORKSPACE}/config/onecloud.config" .config
+          sed -i "s|^CONFIG_TARGET_ROOTFS_PARTSIZE=.*|CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_MB}|" .config
+          bash "${GITHUB_WORKSPACE}/scripts/diy-part2.sh"
+          make defconfig
+
+      - name: 校验配置（defconfig 不得丢包）
+        working-directory: ./openwrt
+        run: |
+          set -e
+          missing=0
+          while read -r sym; do
+            grep -qx "$sym" .config || { echo "::error::MISSING $sym"; missing=1; }
+          done < <(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9._+-]+=y$' "${GITHUB_WORKSPACE}/config/onecloud.config")
+          grep -qx 'CONFIG_TARGET_amlogic_meson8b_DEVICE_thunder-onecloud=y' .config \
+            || { echo "::error::target 丢了"; missing=1; }
+          grep -qx 'CONFIG_KERNEL_ZRAM_BACKEND_LZ4=y' .config || { echo "::error::zram lz4 丢了"; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          grep -cE '^CONFIG_PACKAGE_[A-Za-z0-9._+-]+=y' .config | xargs -I{} echo "选中包数量: {}"
+          cp .config "${GITHUB_WORKSPACE}/build.config"
+
+      - name: 恢复 ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ env.REPO_BRANCH }}-${{ hashFiles('config/onecloud.config', 'target/**', 'files/**') }}
+          restore-keys: |
+            ccache-${{ env.REPO_BRANCH }}-
+
+      - name: 下载源码
+        working-directory: ./openwrt
+        run: make download -j8
+
+      - name: 编译
+        working-directory: ./openwrt
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" V=s 2>&1 | tee build.log || {
+            echo "::warning::并行编译失败，单线程重试以定位错误"
+            make -j1 V=s
+          }
+
+      - name: 拆包 + 直刷镜像 + flashkit
+        working-directory: ./openwrt/bin/targets/amlogic/meson8b
+        run: |
+          set -eo pipefail
+          gz=$(ls ./*-sysupgrade.img.gz | head -1)
+          prefix="${gz%-sysupgrade.img.gz}"
+
+          # append-metadata 会在 gzip 流后面追加 fwtool 数据，gzip 会报 trailing garbage，属正常
+          gzip -dc "$gz" > disk.img 2>/dev/null || true
+          [ -s disk.img ] || { echo "解压 $gz 失败"; exit 1; }
+
+          loop=$(sudo losetup --find --show --partscan disk.img)
+          echo "loop=$loop"
+          sudo sfdisk -d disk.img | tee pt.txt
+
+          # 1) boot 三件套 + rootfs（设备上没有 od/hexdump，刷机脚本不解析 MBR，
+          #    只认这四件套；rootfs.size 用来核对容量，绕开 gzip ISIZE 的 4G 溢出）
+          sudo mkdir -p /mnt/p1
+          sudo mount -v "${loop}p1" /mnt/p1
+          ls -l /mnt/p1
+          mkdir -p kit
+          for f in uImage dtb boot.scr; do
+            sudo test -f "/mnt/p1/$f" || { echo "boot 分区缺 $f"; exit 1; }
+            sudo cp "/mnt/p1/$f" "kit/$f"
+            sudo cp "/mnt/p1/$f" "./$prefix-$f"
+          done
+          sudo umount /mnt/p1
+
+          sudo bash -c "gzip -1 -c '${loop}p2' > kit/rootfs.ext4.gz"
+          sudo blockdev --getsize64 "${loop}p2" > kit/rootfs.size
+          sudo chown "$USER" kit/rootfs.ext4.gz kit/rootfs.size kit/uImage kit/dtb kit/boot.scr
+          chmod 0644 kit/*
+          cat kit/rootfs.size
+          ls -lh kit
+
+          tar czf "${prefix}-flashkit.tar.gz" -C kit .
+          tar tzvf "${prefix}-flashkit.tar.gz"
+
+          # 2) USB Burning Tool 用的 AmlImg 直刷包（保留原有救砖通道）
+          curl -fsSL -o AmlImg \
+            "https://github.com/hzyitc/AmlImg/releases/download/${AMLIMG_VERSION}/AmlImg_${AMLIMG_VERSION}_linux_amd64"
+          chmod +x AmlImg
+          curl -fsSL -o uboot.burn.img "${UBOOT_URL}"
+          ./AmlImg unpack uboot.burn.img burn/
+          sudo img2simg "${loop}p1" burn/boot.simg
+          sudo img2simg "${loop}p2" burn/rootfs.simg
+          sudo chown "$USER" burn/boot.simg burn/rootfs.simg
+
+          printf 'PARTITION:boot:sparse:boot.simg\nPARTITION:rootfs:sparse:rootfs.simg\n' >> burn/commands.txt
+          ./AmlImg pack "${prefix}-emmc.burn.img" burn/
+          xz -9 -T0 "${prefix}-emmc.burn.img"
+
+          sudo losetup -d "$loop"
+          rm -rf burn AmlImg uboot.burn.img disk.img pt.txt kit
+          ls -lh
+
+      - name: 收集产物
+        run: |
+          set -e
+          B=openwrt/bin/targets/amlogic/meson8b
+          mkdir -p out
+          cp "$B"/*-sysupgrade.img.gz out/
+          cp "$B"/*-emmc.burn.img.xz out/
+          cp "$B"/*-flashkit.tar.gz out/
+          cp "$B"/*-uImage "$B"/*-dtb "$B"/*-boot.scr out/
+          cp "$B"/*.manifest out/ 2>/dev/null || true
+          cp build.config out/build.config
+          cp -a "${GITHUB_WORKSPACE}/tools/onecloud-flash.sh" out/
+          cp -a "${GITHUB_WORKSPACE}/tools/flash_onecloud.py" out/
+          cd out && sha256sum ./* > sha256sums && cat sha256sums && ls -lh
+
+      - name: 上传构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: onecloud-openwrt-${{ github.run_number }}
+          path: out/*
+          if-no-files-found: error
+
+      - name: 发布 Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: OneCloud OpenWrt 25.12 (Nikki + Docker)
+          files: out/*
+          body: |
+            玩客云（Amlogic S805 / meson8b）OpenWrt 25.12，内核 6.12，内置 Nikki(mihomo) + Docker。
+            精简包集，rootfs 按实测 eMMC 出满，刷完直接可用 7.3G。
+
+            | | |
+            | --- | --- |
+            | 核心 | `${{ env.REPO_BRANCH }}`（克隆时取最新） |
+            | LAN | `${{ env.LAN_IP }}`，网关 192.168.123.1 |
+            | 登录 | `root` / `password`（首启请改） |
+            | rootfs | ${{ env.ROOTFS_MB }} MiB ext4（与真实 p2 对齐，免扩容） |
+
+            **第一次刷（现网固件是 mtd 版，LuCI 升级无效）**
+            用 release 里的 `flash_onecloud.py` + `*-flashkit.tar.gz`，在电脑上跑：
+            ```
+            python -m pip install paramiko
+            python flash_onecloud.py --kit <本 release 里的 *-flashkit.tar.gz 链接> --keep-config --backup-dir /mnt/sda1 --yes
+            ```
+            先把 /opt/docker（青龙数据）备份到 USB 盘，再写 p1 三件套 + rootfs 直写 p2 并重启；
+            只动 boot/rootfs，不碰 u-boot 和 MBR。
+
+            **以后升级**：LuCI → 系统 → 备份/刷写固件，直接传 `*-sysupgrade.img.gz`（本工程 platform.sh 按块设备写，会先把 / 挂只读）。
+
+            **救砖**：`*-emmc.burn.img.xz` 解压后用 Amlogic USB Burning Tool（勾擦除 flash + bootloader，按主板 1.0/1.3 短接）。
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

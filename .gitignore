@@ -1,0 +1,9 @@
+build.log
+*.img
+*.img.gz
+*.img.xz
+out/
+work/
+.DS_Store
+__pycache__/
+*.pyc
