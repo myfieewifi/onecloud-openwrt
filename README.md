@@ -1,7 +1,8 @@
-# 玩客云 → OpenWrt 25.12（Nikki + Docker）GitHub Actions 编译工程
+# 玩客云 → OpenWrt 25.12（Nikki + Docker + Cloudflared）GitHub Actions 编译工程
 
 给一代玩客云（Thunder OneCloud，Amlogic S805 / meson8b）自动编译一份**精简**固件：
-系统本体 + LuCI + **Nikki（mihomo 透明代理）** + **Docker**，其余外设和杂项全部裁掉。
+系统本体 + LuCI + 只保留三件常用软件 —— **Nikki（mihomo 透明代理）**、**Docker**、
+**cloudflared（Cloudflare Tunnel）**，其余外设和杂项全部裁掉。
 
 固件在 GitHub Actions 的 4 核 runner 上编，一次约 40–60 分钟；本仓库已按**你现网那台机器**
 （`192.168.123.23`）的实测结果调过默认值和刷机路径，不是通用模板。
@@ -44,7 +45,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `*-flashkit.tar.gz` | **首次刷机用**：`uImage`+`dtb`+`boot.scr`+`rootfs.ext4.gz`+`rootfs.size` |
+| `*-flashkit.tar.gz` | **首次刷机用**：`uImage`+`dtb`+`boot.scr`+`rootfs.ext4.gz`+`rootfs.size`+`rootfs.sha256` |
 | `*-sysupgrade.img.gz` | 整盘镜像，**以后升级**用（LuCI，只写 p1+p2，不动 u-boot） |
 | `*-emmc.burn.img.xz` | 救砖用，Amlogic USB Burning Tool |
 | `*-uImage` `*-dtb` `*-boot.scr` | 启动三件套单文件，手工救砖/替换用 |
@@ -77,24 +78,27 @@ python flash_onecloud.py --kit .\openwrt-...-flashkit.tar.gz --check
 > **没有 `od`/`hexdump`**，整盘镜像没法在设备上解析 MBR 再分段写；kit 方案只依赖
 > `tar`/`gzip`/`dd`，全部实测存在。
 
-### 第 2 步：备份青龙，再刷
+### 第 2 步：备份 + 校验 + 写盘（一个命令全干完）
 
 ```powershell
 python flash_onecloud.py `
   --kit .\openwrt-25.12-...-flashkit.tar.gz `
   --keep-config `
   --backup-dir /mnt/sda1 `
+  --snapshot-dir /mnt/sda1/snapshots `
   --yes
 ```
 
-它做四件事：
+它按这个顺序做，任何一步不通过就停：
 
-1. 把 `/opt/docker`（**青龙的数据都在这**，3.3 G）和旧的 boot 三件套打包到 `/mnt/sda1/`；
-2. 把 `/etc/config` 备份到 p1，新固件首启由 `79_move_config` 自动还原（`--keep-config`）；
-3. 写 p1（`uImage`/`dtb`/`boot.scr`），再把 `/` 重新挂成**只读**、丢缓存后把 rootfs 解压直写 p2；
-4. `reboot -f`，60–90 秒后 `http://192.168.123.23/`，`root` / `password`。
-
-不碰 MBR、p1 前 4 MiB 的 Amlogic bootloader 区、p2 之后的空间 —— u-boot 不会被写坏。
+1. **校验 kit**：`gzip -t` 把整个 `rootfs.ext4.gz` 解一遍核 CRC32，坏包在写盘前就被拦下；
+2. **备份**：`/opt/docker`（青龙数据 3.3 G）、`/etc/config`、旧 boot 三件套打包到 `/mnt/sda1`；
+   `--snapshot-dir` 再额外把当前整个 rootfs 打成 `rootfs-<时间>.tar.gz`（可整体回滚文件）；
+3. **写 p1**：`uImage`/`dtb`/`boot.scr`，`--keep-config` 时把配置包 `sysupgrade.tgz` 一起放进去；
+4. **冻结 / 再写 p2**：`mount -o remount,ro /` + `sync` + 丢缓存，然后 `gzip -dc | dd of=/dev/mmcblk1p2 bs=1M conv=fsync`；
+5. **写后回读校验**：从 p2 回读同样字节数算 sha256，和 kit 里构建时算好的 `rootfs.sha256` 比对，
+   **一致才重启**；不一致就停在重启前（退出码 2），不会把一个半截 rootfs 拿去启动；
+6. `reboot -f`，60–90 秒后 `http://192.168.123.23/`，`root` / `password`。
 
 不碰 MBR、p1 前 4 MiB 的 Amlogic bootloader 区、p2 之后的空间 —— u-boot 不会被写坏。
 
@@ -124,6 +128,7 @@ LuCI → 系统 → 备份/刷写固件，直接传 `*-sysupgrade.img.gz`。`pla
 | 核心 | OpenWrt `openwrt-25.12`（克隆时取最新；现网同分支，内核同为 6.12.122） |
 | 目标 | `amlogic/meson8b` → `thunder-onecloud`（arm_cortex-a5 + neon-vfpv4） |
 | 代理 | Nikki 2026.12.12 + mihomo-meta 1.19.35（`with_gvisor`）+ LuCI 中文 |
+| 隧道 | cloudflared 2026.12.2 + luci-app-cloudflared（token 在 LuCI「服务 → Cloudflared」填，或 `uci set cloudflared.@cloudflared[0].token=xxx`） |
 | 容器 | docker / dockerd / containerd / runc + luci-app-dockerman（**不带 compose**，要就 `apk add docker-compose`） |
 | 内核模块 | tun、nft-tproxy、nft-socket、inet-diag、dummy、veth、br-netfilter、zram-lz4；overlayfs 内建 |
 | 分区 | boot 32 MiB FAT + rootfs **7000 MiB** ext4（对齐真实 p2，免扩容） |

@@ -10,17 +10,22 @@
 所以只能按分区 dd。
 
 用法：
-  # 1) 先体检，一个字节都不写
+  # 1) 先体检，一个字节都不写（含 gzip CRC 校验）
   python flash_onecloud.py --check
 
-  # 2) 带 kit 体检（核对尺寸），再真刷
+  # 2) 带 kit 体检（核对尺寸/校验和），再真刷
   python flash_onecloud.py --kit .\\openwrt-...-flashkit.tar.gz --check
   python flash_onecloud.py --kit .\\openwrt-...-flashkit.tar.gz --keep-config --backup-dir /mnt/sda1 --yes
+
+  # 3) 最保险：配置 + 容器数据 + 整盘快照都备到 USB 盘再刷
+  python flash_onecloud.py --kit .\\openwrt-...-flashkit.tar.gz --keep-config \\
+      --backup-dir /mnt/sda1 --snapshot-dir /mnt/sda1/snapshots --yes
 
   # 或让设备自己下载 kit（设备有公网）
   python flash_onecloud.py --kit https://github.com/.../openwrt-...-flashkit.tar.gz --yes
 
-依赖：python -m pip install paramiko
+刷写流程：校验 kit → 备份 → 写 p1 三件套 → / 挂只读 → rootfs 直写 p2 →
+回读 sha256 比对 → 一致才重启。
 """
 import argparse
 import hashlib
@@ -86,7 +91,11 @@ def main():
     ap.add_argument("--kit", help="flashkit.tar.gz：http(s) URL 或本机路径")
     ap.add_argument("--keep-config", action="store_true", help="保留 /etc/config 到新固件")
     ap.add_argument("--backup-dir", help="刷前把 /opt/docker 备份到该目录（如 /mnt/sda1）")
+    ap.add_argument("--snapshot-dir", help="刷前把整个 rootfs 打包成 tar.gz 存到该目录（慢，可整体回滚）")
     ap.add_argument("--work-dir", help="设备端下载/解包目录（默认 /tmp，不够自动退 /mnt/sda1）")
+    ap.add_argument("--no-verify", action="store_true", help="跳过写后回读 sha256 校验（不建议）")
+    ap.add_argument("--no-reboot", action="store_true", help="写完不自动重启")
+    ap.add_argument("--force-reboot", action="store_true", help="校验失败也重启（不建议）")
     ap.add_argument("--check", action="store_true", help="只体检，不写盘")
     ap.add_argument("--yes", action="store_true", help="真写盘时必须带上")
     ap.add_argument("--sha256", help="本地 kit 的 sha256，用于校验")
@@ -131,8 +140,16 @@ def main():
         cmd.append("--keep-config")
     if args.backup_dir:
         cmd += ["--backup-dir", f"'{args.backup_dir}'"]
+    if args.snapshot_dir:
+        cmd += ["--snapshot-dir", f"'{args.snapshot_dir}'"]
     if args.work_dir:
         cmd += ["--work-dir", f"'{args.work_dir}'"]
+    if args.no_verify:
+        cmd.append("--no-verify")
+    if args.no_reboot:
+        cmd.append("--no-reboot")
+    if args.force_reboot:
+        cmd.append("--force-reboot")
     if args.check:
         cmd.append("--check")
     elif args.yes:
@@ -148,8 +165,11 @@ def main():
     sftp.close()
     client.close()
     if rc == 0 and not args.check:
-        print(f"\n已写入并重启。等 60~90 秒后访问 http://{args.host}/ （root/password）")
-        print("青龙数据在 --backup-dir 里，恢复：tar xzf opt-docker-*.tar.gz -C /opt && /etc/init.d/dockerd restart")
+        print(f"\n写入完成并重启。等 60~90 秒后访问 http://{args.host}/ （root/password）")
+        print("容器数据在 --backup-dir 里，恢复：tar xzf opt-docker-*.tar.gz -C /opt && /etc/init.d/dockerd restart")
+    elif rc == 2:
+        print("\n写后 sha256 校验失败，脚本已停在重启前，没有重启设备。")
+        print("建议：重跑一次；或先 --no-reboot 刷入，再手动比对。")
     return rc
 
 

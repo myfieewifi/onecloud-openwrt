@@ -159,9 +159,11 @@ jobs:
 
           sudo bash -c "gzip -1 -c '${loop}p2' > kit/rootfs.ext4.gz"
           sudo blockdev --getsize64 "${loop}p2" > kit/rootfs.size
-          sudo chown "$USER" kit/rootfs.ext4.gz kit/rootfs.size kit/uImage kit/dtb kit/boot.scr
+          # 解压后镜像的 sha256：设备端写完 p2 后回读同样字节数做比对，能确认每一块都落盘了
+          sudo sha256sum "${loop}p2" | awk '{print $1}' > kit/rootfs.sha256
+          sudo chown "$USER" kit/rootfs.ext4.gz kit/rootfs.size kit/rootfs.sha256 kit/uImage kit/dtb kit/boot.scr
           chmod 0644 kit/*
-          cat kit/rootfs.size
+          cat kit/rootfs.size kit/rootfs.sha256
           ls -lh kit
 
           tar czf "${prefix}-flashkit.tar.gz" -C kit .
@@ -212,11 +214,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: OneCloud OpenWrt 25.12 (Nikki + Docker)
+          name: OneCloud OpenWrt 25.12 (Nikki + Docker + Cloudflared)
           files: out/*
           body: |
-            玩客云（Amlogic S805 / meson8b）OpenWrt 25.12，内核 6.12，内置 Nikki(mihomo) + Docker。
-            精简包集，rootfs 按实测 eMMC 出满，刷完直接可用 7.3G。
+            玩客云（Amlogic S805 / meson8b）OpenWrt 25.12，内核 6.12，只带三件常用软件：
+            **Nikki(mihomo) 透明代理 + Docker + cloudflared（Cloudflare Tunnel）**，其余一律精简掉。
+            rootfs 按实测 eMMC 出满，刷完直接可用约 7G。
 
             | | |
             | --- | --- |
@@ -224,6 +227,7 @@ jobs:
             | LAN | `${{ env.LAN_IP }}`，网关 192.168.123.1 |
             | 登录 | `root` / `password`（首启请改） |
             | rootfs | ${{ env.ROOTFS_MB }} MiB ext4（与真实 p2 对齐，免扩容） |
+            | Cloudflared | 2026.12.2，LuCI「服务 → Cloudflared」填 token |
 
             **第一次刷（现网固件是 mtd 版，LuCI 升级无效）**
             用 release 里的 `flash_onecloud.py` + `*-flashkit.tar.gz`，在电脑上跑：
@@ -231,7 +235,8 @@ jobs:
             python -m pip install paramiko
             python flash_onecloud.py --kit <本 release 里的 *-flashkit.tar.gz 链接> --keep-config --backup-dir /mnt/sda1 --yes
             ```
-            先把 /opt/docker（青龙数据）备份到 USB 盘，再写 p1 三件套 + rootfs 直写 p2 并重启；
+            脚本流程：先备份 /etc/config 与 /opt/docker（容器数据）到 USB 盘 → 校验 kit（gzip -t + rootfs.sha256）→
+            写 p1 三件套 → / 挂只读后把 rootfs 直写 p2 → 回读校验 sha256 → 重启。
             只动 boot/rootfs，不碰 u-boot 和 MBR。
 
             **以后升级**：LuCI → 系统 → 备份/刷写固件，直接传 `*-sysupgrade.img.gz`（本工程 platform.sh 按块设备写，会先把 / 挂只读）。
