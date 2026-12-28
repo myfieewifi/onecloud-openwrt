@@ -202,12 +202,19 @@ jobs:
           cp -a "${GITHUB_WORKSPACE}/tools/flash_onecloud.py" out/
           cd out && sha256sum ./* > sha256sums && cat sha256sums && ls -lh
 
-      - name: 上传构件
+      # 大件不走 artifact（免费额度只有 500MB，350MB 产物一次就爆配额），
+      # 全部由下一步 Release 资产承载；artifact 只留轻量校验/清单文件，且失败不阻塞。
+      - name: 上传构件（轻量）
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: onecloud-openwrt-${{ github.run_number }}
-          path: out/*
-          if-no-files-found: error
+          name: onecloud-openwrt-${{ github.run_number }}-meta
+          path: |
+            out/sha256sums
+            out/*.manifest
+            out/build.config
+          if-no-files-found: warn
+          retention-days: 1
 
       - name: 发布 Release
         if: github.event_name != 'pull_request'
