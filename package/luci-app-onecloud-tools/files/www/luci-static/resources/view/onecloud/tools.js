@@ -142,7 +142,7 @@ return view.extend({
 				E('div', { 'class': 'cbi-page-actions' }, freeBtn),
 				E('div', { 'class': 'cbi-section-descr' },
 					'释放的是 page cache / dentry / inode，正在被进程使用的内存不会被回收，'
-					'所以可用数字可能只涨一部分。')
+					+ '所以可用数字可能只涨一部分。')
 			]),
 
 			E('div', { 'class': 'cbi-section' }, [
@@ -159,7 +159,7 @@ return view.extend({
 				E('div', { 'class': 'cbi-page-actions' }, applyBtn),
 				E('div', { 'class': 'cbi-section-descr' },
 					'schedutil 按负载自动升降频；ondemand 是老式采样调速器；'
-					'performance 会锁死最高频，此时改上限会失败，先换调速器。')
+					+ 'performance 会锁死最高频，此时改上限会失败，先换调速器。')
 			])
 		]);
 	},

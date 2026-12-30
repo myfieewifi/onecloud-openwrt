@@ -139,6 +139,10 @@ jobs:
           test -d package/feeds/nikki/mihomo-meta
           test -d package/feeds/packages/dockerd
 
+      - name: 打上 LuCI 应用修正（CF 隧道页 / 日志页）
+        working-directory: ./openwrt
+        run: bash "${GITHUB_WORKSPACE}/scripts/patch-feeds.sh"
+
       - name: 生成 .config
         working-directory: ./openwrt
         run: |
@@ -197,6 +201,29 @@ jobs:
             fi
             exit 1
           fi
+
+      - name: 校验页面修正已进包（CF 隧道/日志页、OneCloud 工具页）
+        working-directory: ./openwrt
+        run: |
+          # 这一步只做提示，不因为路径猜测失败就把整轮编译判死
+          set +e
+          ok=1
+          for pat in 'Token 方式接入' 'box.value'; do
+            if grep -rqF "$pat" build_dir/target-*/luci-app-cloudflared/ 2>/dev/null; then
+              echo "OK  cloudflared 视图含标记：$pat"
+            else
+              echo "::warning::cloudflared 视图里没找到标记「$pat」，请人工核对页面修正"
+              ok=0
+            fi
+          done
+          js=$(find build_dir/target-* -path '*luci-app-onecloud-tools*' -name tools.js 2>/dev/null | head -1)
+          if [ -n "$js" ] && node --check "$js" 2>/dev/null; then
+            echo "OK  tools.js 语法检查通过：$js"
+          else
+            echo "::warning::tools.js 未找到或语法检查未通过（$js）"
+            ok=0
+          fi
+          echo "页面修正校验结束（ok=$ok）"
 
       - name: 校验内核 cpufreq（动态调频是否真进了内核）
         working-directory: ./openwrt
