@@ -92,7 +92,7 @@ jobs:
           test -f openwrt/package/luci-app-onecloud-tools/files/usr/sbin/onecloud-tools
 
       # 这一关只花几秒，但能拦住 25.12(apk) 最容易踩的坑：
-      # 包元数据缺字段、install 段 copy into itself、脚本丢了可执行位。
+      # 包元数据缺字段、install 段 copy into itself。
       # 以前这些都要编到 90 分钟才暴露，等于白等。
       - name: 包元数据预检（秒级，避免白等整轮）
         run: |
@@ -104,16 +104,17 @@ jobs:
               grep -qE "^[[:space:]]*$f:=" "$mk" \
                 || { echo "::error::$mk 缺少 $f 字段（apk 打包会直接 error）"; fail=1; }
             done
-            if grep -qE '\$\(CP\)[[:space:]]+\$\(PKG_BUILD_DIR\)/\*' "$mk"; then
+            # 只查真正生效的行：注释里出现 $(CP) $(PKG_BUILD_DIR)/* 不算
+            if sed 's/#.*//' "$mk" | grep -qE '\$\(CP\)[[:space:]]+\$\(PKG_BUILD_DIR\)/\*'; then
               echo "::error::$mk 用了 \$(CP) \$(PKG_BUILD_DIR)/*，打包阶段会 copy into itself"; fail=1
             fi
           done
-          bad=$(git ls-files -s package | awk '$1=="100644"{print $4}' \
-                | grep -E '/(etc/init\.d|etc/uci-defaults|usr/bin|usr/libexec|www/cgi-bin)/' || true)
-          if [ -n "$bad" ]; then
-            echo "::error::以下脚本在 git 里没有可执行位，装上后不会运行："
-            echo "$bad"
-            fail=1
+          # 脚本执行位只做提示：两个包的 install 段都自己兜底 chmod / INSTALL_BIN
+          noexec=$(git ls-files -s package | awk '$1=="100644"{print $4}' \
+                   | grep -E '/(etc/init\.d|etc/uci-defaults|usr/bin|usr/libexec|www/cgi-bin)/' || true)
+          if [ -n "$noexec" ]; then
+            echo "::warning::以下脚本在 git 里是 100644（install 段会 chmod 兜底）："
+            echo "$noexec"
           fi
           [ "$fail" = 0 ] || exit 1
           echo "包元数据预检通过"
