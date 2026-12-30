@@ -113,13 +113,26 @@ platform_do_upgrade() {
 }
 
 platform_copy_config() {
-	local partdev
+	local partdev mnt=/tmp/sysupgrade-boot
 
 	export_bootdevice && export_partdevice partdev 1 || return 0
 
-	mkdir -p /boot
-	mount -t vfat -o rw,noatime "/dev/$partdev" /boot || return 0
-	cp -af "$UPGRADE_BACKUP" "/boot/$BACKUP_FILE"
+	# 注意：platform_do_upgrade 成功时根分区仍然是只读的（有意如此，防止脏页
+	# 覆盖刚写完的块）。旧的写法在只读根上 mkdir -p /boot 必然失败，然后
+	# return 0 静默放弃，配置备份就丢了 —— 升级后重启发现配置全没，正是这个
+	# 原因。这里改挂到 /tmp 下的目录：/tmp 是 tmpfs，只读根上也能 mkdir。
+	mkdir -p "$mnt" 2>/dev/null
+	if ! mount -t vfat -o rw,noatime "/dev/$partdev" "$mnt" 2>/dev/null; then
+		# 兜底：/tmp 不可用时临时放开根，用 /boot
+		mount -o remount,rw / 2>/dev/null
+		mkdir -p /boot && mount -t vfat -o rw,noatime "/dev/$partdev" /boot || {
+			v "无法挂载启动分区，配置备份未保存"
+			return 0
+		}
+		mnt=/boot
+	fi
+
+	cp -af "$UPGRADE_BACKUP" "$mnt/$BACKUP_FILE" || v "复制配置备份失败"
 	sync
-	umount /boot
+	umount "$mnt" 2>/dev/null
 }

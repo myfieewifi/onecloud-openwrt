@@ -1,6 +1,11 @@
 #!/bin/sh
 # Pick up the sysupgrade config backup that platform_copy_config left on
 # the FAT boot partition.
+#
+# 注意：preinit_mount_root 阶段根仍然是只读的，所以不能用 "mkdir -p /boot"
+# 之后再挂载 —— mkdir 在只读根上必然失败，挂载点不存在，mv 也就不会发生，
+# 升级后配置就静默丢了（这正是 v1.2.0 之前固件的问题）。
+# 这里改挂到 /mnt：base-files 里本来就有这个空目录，只读根上也能挂。
 
 move_config() {
 	local partdev
@@ -9,10 +14,10 @@ move_config() {
 
 	export_bootdevice && export_partdevice partdev 1 || return 0
 
-	mkdir -p /boot
-	if mount -t vfat -o rw,noatime "/dev/$partdev" /boot; then
-		[ -f "/boot/$BACKUP_FILE" ] && mv -f "/boot/$BACKUP_FILE" /
-		umount /boot
+	mkdir -p /mnt 2>/dev/null
+	if mount -t vfat -o rw,noatime "/dev/$partdev" /mnt 2>/dev/null; then
+		[ -f "/mnt/$BACKUP_FILE" ] && mv -f "/mnt/$BACKUP_FILE" /
+		umount /mnt 2>/dev/null
 	fi
 }
 
