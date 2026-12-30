@@ -282,7 +282,16 @@ jobs:
           cp "$B"/*-flashkit.tar.gz out/
           cp "$B"/*-uImage "$B"/*-dtb "$B"/*-boot.scr out/
           cp "$B"/*.manifest out/ 2>/dev/null || true
-          cp build.config out/build.config
+          # 命名对齐 OpenWrt 官方 / 大雕（coolsnowwolf）发布口径：
+          # 配置文件叫 config.buildinfo，另附 feeds.buildinfo 记录 core 与各 feed 的 commit
+          cp build.config out/config.buildinfo
+          {
+            echo "openwrt $(git -C openwrt rev-parse HEAD)"
+            for d in openwrt/feeds/*/; do
+              [ -d "$d/.git" ] && echo "$(basename "$d") $(git -C "$d" rev-parse HEAD)"
+            done
+          } > out/feeds.buildinfo
+          cat out/feeds.buildinfo
           cp -a "${GITHUB_WORKSPACE}/tools/onecloud-flash.sh" out/
           cp -a "${GITHUB_WORKSPACE}/tools/flash_onecloud.py" out/
           cd out && sha256sum ./* > sha256sums && cat sha256sums && ls -lh
@@ -297,7 +306,8 @@ jobs:
           path: |
             out/sha256sums
             out/*.manifest
-            out/build.config
+            out/config.buildinfo
+            out/feeds.buildinfo
           if-no-files-found: warn
           retention-days: 1
 
@@ -327,10 +337,12 @@ jobs:
             **产物怎么选**
             | 文件 | 用途 |
             | --- | --- |
-            | `*-sysupgrade.img.gz` | **升级包**：LuCI → 系统 → 备份/刷写固件 直接上传（已是新固件的机器用这个） |
-            | `*-emmc.burn.img.xz` | **线刷包**：Amlogic USB Burning Tool，勾「擦除 flash + bootloader」，主板 1.0/1.3 短接 |
-            | `*-flashkit.tar.gz` | 首刷套件：给 `flash_onecloud.py` 用，从任意旧固件刷过来（不碰 u-boot/MBR） |
-            | `*-uImage` `*-dtb` `*-boot.scr` | boot 分区三件套，手工修复用 |
+            | `openwrt-amlogic-meson8b-thunder-onecloud-ext4-sysupgrade.img.gz` | **升级包**：LuCI → 系统 → 备份/刷写固件 直接上传（已是本固件的机器用这个） |
+            | `openwrt-amlogic-meson8b-thunder-onecloud-ext4-emmc.burn.img.xz` | **线刷包 / 救砖包**：Amlogic USB Burning Tool，勾「擦除 flash + bootloader」，主板 1.0/1.3 短接 |
+            | `openwrt-amlogic-meson8b-thunder-onecloud-ext4-flashkit.tar.gz` | **首刷套件**：给 `flash_onecloud.py` 用，从任意旧固件刷过来（不碰 u-boot/MBR） |
+            | `openwrt-amlogic-meson8b-thunder-onecloud-ext4-uImage` `-dtb` `-boot.scr` | boot 分区三件套，手工修复用 |
+            | `*.manifest` | 固件内全部包及版本 |
+            | `config.buildinfo` `feeds.buildinfo` | 本次构建的 OpenWrt 配置、core 与各 feed 的 commit |
 
             **升级（已是本工程固件）**
             LuCI → 系统 → 备份/刷写固件，上传 `*-sysupgrade.img.gz`，**不要**勾「保留配置」以外的额外项；

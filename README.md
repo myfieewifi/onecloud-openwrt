@@ -55,7 +55,8 @@
 | `*-emmc.burn.img.xz` | **线刷包 / 救砖包**：Amlogic USB Burning Tool 整盘烧写 |
 | `*-uImage` `*-dtb` `*-boot.scr` | boot 分区三件套，手工修复用 |
 | `*.manifest` | 固件内全部包及版本 |
-| `build.config` | 本次镜像实际使用的 OpenWrt 配置 |
+| `config.buildinfo` | 本次镜像实际使用的 OpenWrt 配置 |
+| `feeds.buildinfo` | 上游 OpenWrt core 与各 feed 的 commit |
 | `sha256sums` | 所有产物的 SHA-256 |
 
 ---
