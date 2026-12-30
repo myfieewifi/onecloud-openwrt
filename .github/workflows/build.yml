@@ -143,45 +143,21 @@ jobs:
         working-directory: ./openwrt
         run: make download -j8
 
-      - name: 内核配置预检（Kconfig 有新符号就先炸，别等 90 分钟）
-        working-directory: ./openwrt
-        run: |
-          set -e
-          # 只做到 target/linux prepare：解内核 + 合并 config + 跑 syncconfig。
-          # 这一步产出的工具链和内核目录，主编译会直接复用，不额外耗时。
-          if ! make target/linux/prepare V=s > /tmp/kprep.log 2>&1; then
-            if grep -q 'No rule to make target' /tmp/kprep.log; then
-              echo "::warning::target/linux/prepare 不是独立目标，退回 make prepare"
-              make prepare V=s > /tmp/kprep.log 2>&1 || true
-            fi
-          fi
-          if grep -qE '\(NEW\)' /tmp/kprep.log; then
-            echo "::error::内核 Kconfig 出现未作答的新符号，syncconfig 会中断"
-            grep -nE '\(NEW\)|syncconfig|Error [0-9]' /tmp/kprep.log | tail -25
-            tail -40 /tmp/kprep.log
-            exit 1
-          fi
-          kc=$(ls -1 build_dir/target-*/linux-*/linux-*/.config | head -1)
-          echo "kernel config: $kc"
-          for sym in CONFIG_CPU_FREQ=y CONFIG_CPUFREQ_DT=y CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y \
-                     CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y CONFIG_PM_OPP=y; do
-            grep -qx "$sym" "$kc" || {
-              echo "::error::内核 .config 里 $sym 没生效"
-              grep -E 'CONFIG_(CPU_FREQ|CPUFREQ|UCLAMP|PM_OPP)' "$kc" || true
-              exit 1
-            }
-          done
-          grep -qx '# CONFIG_UCLAMP_TASK is not set' "$kc" || echo "::warning::UCLAMP_TASK 不是显式 N"
-          echo "内核配置预检通过"
-
       - name: 编译
         working-directory: ./openwrt
         run: |
           set -o pipefail
-          make -j"$(nproc)" V=s 2>&1 | tee build.log || {
+          if ! make -j"$(nproc)" V=s 2>&1 | tee build.log; then
+            # 内核 Kconfig 若还有没作答的新符号，syncconfig 会在这里炸，
+            # 直接把符号名打出来，省得再去翻几万行日志。
+            if grep -qE '\(NEW\)' build.log; then
+              echo "::error::内核 Kconfig 出现未作答的新符号（需要在 config-6.12 里显式给答案）"
+              grep -nE '\(NEW\)' build.log | tail -10
+              exit 1
+            fi
             echo "::warning::并行编译失败，单线程重试以定位错误"
             make -j1 V=s
-          }
+          fi
 
       - name: 校验内核 cpufreq（动态调频是否真进了内核）
         working-directory: ./openwrt
