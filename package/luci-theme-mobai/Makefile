@@ -9,7 +9,17 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-theme-mobai
-include $(dir $(lastword $(MAKEFILE_LIST)))version.mk
+
+# 版本号来自本目录的 version.mk（tools/build.sh 也读它）。
+# 注意必须用 $(CURDIR)：进 OpenWrt 树里编译时上面已经 include 了 rules.mk，
+# $(lastword $(MAKEFILE_LIST)) 指向的是 rules.mk 最后 include 的那个文件，
+# 于是 $(dir ...) 会解析到 OpenWrt 自己的 include/ 目录，把 OpenWrt 的
+# include/version.mk 当成我们的版本文件包含进来——不报错，但 PKG_VERSION 为空，
+# 接着 Package 段的 VERSION 字段也跟着空，25.12 的 apk 打包直接 error 停编
+# （run #10/#12 就是死在这）。下面再用 ?= 兜一层默认值，双保险。
+-include $(CURDIR)/version.mk
+PKG_VERSION ?= 1.2.0
+PKG_RELEASE ?= 1
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 PKGARCH:=all

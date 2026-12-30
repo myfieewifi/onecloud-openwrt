@@ -108,6 +108,15 @@ jobs:
             if sed 's/#.*//' "$mk" | grep -qE '\$\(CP\)[[:space:]]+\$\(PKG_BUILD_DIR\)/\*'; then
               echo "::error::$mk 用了 \$(CP) \$(PKG_BUILD_DIR)/*，打包阶段会 copy into itself"; fail=1
             fi
+            # 用 $(dir $(lastword $(MAKEFILE_LIST))) 定位 include 的写法在 OpenWrt 树里
+            # 会指到 rules.mk 最后包含的那个文件所在目录（include/），静默 include 错文件
+            if grep -qE 'include[[:space:]]+\$\(dir[[:space:]]+\$\(lastword' "$mk"; then
+              echo "::error::$mk 用 \$(dir \$(lastword \$(MAKEFILE_LIST))) 定位 include，进 OpenWrt 树后目录解析错误"; fail=1
+            fi
+            # PKG_VERSION 必须有值，否则 Package 段的 VERSION 为空，apk 打包直接 error
+            if ! grep -qE '^[[:space:]]*PKG_VERSION[[:space:]]*[:?+]?=' "$mk"; then
+              echo "::error::$mk 没有给 PKG_VERSION 赋值"; fail=1
+            fi
           done
           # 脚本执行位只做提示：两个包的 install 段都自己兜底 chmod / INSTALL_BIN
           noexec=$(git ls-files -s package | awk '$1=="100644"{print $4}' \
@@ -177,15 +186,16 @@ jobs:
         run: |
           set -o pipefail
           if ! make -j"$(nproc)" V=s 2>&1 | tee build.log; then
-            # 内核 Kconfig 若还有没作答的新符号，syncconfig 会在这里炸，
-            # 直接把符号名打出来，省得再去翻几万行日志。
-            if grep -qE '\(NEW\)' build.log; then
-              echo "::error::内核 Kconfig 出现未作答的新符号（需要在 config-6.12 里显式给答案）"
-              grep -nE '\(NEW\)' build.log | tail -10
-              exit 1
+            # 失败先把真正的错误行打出来，别让人再去翻 5 万行日志。
+            echo "::error::编译失败，下面是第一批错误行"
+            grep -nE 'ERROR: |\*\*\* .*Error [0-9]|Stop\.' build.log | head -20 || true
+            # 只有内核 Kconfig 那种"未作答的新符号"才提一句 Kconfig，
+            # 包打包失败时不要再误导成内核问题（run #12 就吃过这个亏）
+            if grep -qE '\([A-Z0-9_]{3,}\).{0,40}\(NEW\)|choice\[[0-9]' build.log; then
+              echo "::error::内核 Kconfig 有未作答的新符号，需要在 config-6.12 里显式给答案"
+              grep -oE '\([A-Z0-9_]{3,}\)' build.log | sort -u | head -40 || true
             fi
-            echo "::warning::并行编译失败，单线程重试以定位错误"
-            make -j1 V=s
+            exit 1
           fi
 
       - name: 校验内核 cpufreq（动态调频是否真进了内核）
