@@ -1,0 +1,14 @@
+#!/bin/sh
+# cloudflared 默认走 QUIC（UDP/7844）。这台机器上 7844 的 UDP 会被透明代理接管，
+# 实测日志里反复出现 Connection terminated ... accept stream listener error / no recent
+# network activity，隧道每几分钟断一次。改成 http2（走 TCP/443）后连接明显稳定。
+# 只在用户没主动选过协议时改，不动手工配置。
+[ -x /usr/bin/cloudflared ] || exit 0
+
+cur="$(uci -q get cloudflared.config.protocol)"
+if [ -z "$cur" ] || [ "$cur" = "auto" ]; then
+	uci -q set cloudflared.config.protocol='http2'
+	uci -q commit cloudflared
+fi
+
+exit 0
