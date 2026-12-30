@@ -99,6 +99,13 @@ CONFIG_CPU_COPY_V6=y
 CONFIG_CPU_CP15=y
 CONFIG_CPU_CP15_MMU=y
 CONFIG_CPU_FREQ=y
+# 默认调速器是个 choice：六个成员必须全部显式给值，否则没写的那几个
+# 会被 kconfig 当成"新符号"，syncconfig 在 CI 里弹出 choice[1-6?] 无人应答直接失败。
+# CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE is not set
+# CONFIG_CPU_FREQ_DEFAULT_GOV_POWERSAVE is not set
+# CONFIG_CPU_FREQ_DEFAULT_GOV_USERSPACE is not set
+# CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND is not set
+# CONFIG_CPU_FREQ_DEFAULT_GOV_CONSERVATIVE is not set
 CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y
 # 关键：UCLAMP_TASK 在 init/Kconfig 里 depends on CPU_FREQ_GOV_SCHEDUTIL，
 # 一旦打开 schedutil 它就从"不可见"变成"新符号"。CI 里 syncconfig 无人应答
