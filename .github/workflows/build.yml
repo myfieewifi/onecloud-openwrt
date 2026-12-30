@@ -25,6 +25,7 @@ on:
       - 'config/**'
       - 'files/**'
       - 'target/**'
+      - 'package/**'
       - 'scripts/**'
       - '.github/workflows/**'
   schedule:
