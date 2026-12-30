@@ -1,0 +1,77 @@
+# luci-theme-mobai - OpenWrt / LuCI package Makefile
+#
+# Drop this directory into an OpenWrt or LuCI buildroot (for example
+# package/luci-theme-mobai) and select it in menuconfig under
+# LuCI -> Themes -> luci-theme-mobai.
+#
+# For a standalone build without the OpenWrt SDK, use ./tools/build.sh.
+
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=luci-theme-mobai
+include $(dir $(lastword $(MAKEFILE_LIST)))version.mk
+
+PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
+PKGARCH:=all
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/luci-theme-mobai
+  SECTION:=luci
+  CATEGORY:=LuCI
+  SUBMENU:=Themes
+  TITLE:=Mobai theme for LuCI (sidebar navigation, frosted glass)
+  DEPENDS:=+luci-base
+  PKGARCH:=all
+endef
+
+define Package/luci-theme-mobai/description
+  Mobai is a LuCI theme with a collapsible sidebar, light/dark modes,
+  frosted-glass surfaces, accordion category navigation and a set of
+  modern line icons for network interfaces.
+endef
+
+define Build/Prepare
+	mkdir -p $(PKG_BUILD_DIR)
+	$(CP) ./files/* $(PKG_BUILD_DIR)/
+endef
+
+define Build/Compile
+endef
+
+define Package/luci-theme-mobai/postinst
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ]; then
+	[ -x /etc/uci-defaults/30_luci-theme-mobai ] && /etc/uci-defaults/30_luci-theme-mobai
+	rm -f /etc/uci-defaults/30_luci-theme-mobai
+	rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
+	[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
+	if [ -x /etc/init.d/mobai-collector ]; then
+		/etc/init.d/mobai-collector enable >/dev/null 2>&1
+		/etc/init.d/mobai-collector restart >/dev/null 2>&1
+	fi
+fi
+exit 0
+endef
+
+define Package/luci-theme-mobai/prerm
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ]; then
+	if [ "$$(uci -q get luci.themes.Mobai)" = "/luci-static/mobai" ]; then
+		uci -q delete luci.themes.Mobai
+		[ "$$(uci -q get luci.main.mediaurlbase)" = "/luci-static/mobai" ] && \
+			uci -q set luci.main.mediaurlbase='/luci-static/bootstrap'
+		uci -q commit luci
+		rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
+		[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
+	fi
+fi
+exit 0
+endef
+
+define Package/luci-theme-mobai/install
+	$(INSTALL_DIR) $(1)/
+	$(CP) $(PKG_BUILD_DIR)/* $(1)/
+endef
+
+$(eval $(call BuildPackage,luci-theme-mobai))

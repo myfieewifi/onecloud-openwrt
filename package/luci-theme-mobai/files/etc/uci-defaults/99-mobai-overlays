@@ -1,0 +1,7 @@
+#!/bin/sh
+# Re-apply Mobai theme overlays after firmware upgrades reset LuCI core files.
+# Always exit 1 so /etc/init.d/boot keeps this script for future upgrades.
+if [ -x /usr/libexec/mobai-overlays ]; then
+	/usr/libexec/mobai-overlays apply >/dev/null 2>&1 || true
+fi
+exit 1

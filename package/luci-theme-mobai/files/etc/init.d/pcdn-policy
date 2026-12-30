@@ -1,0 +1,25 @@
+#!/bin/sh /etc/rc.common
+START=25
+STOP=110
+USE_PROCD=0
+
+start() {
+	/usr/bin/pcdn-policy-gen.sh
+}
+
+restart() {
+	/usr/bin/pcdn-policy-gen.sh
+}
+
+reload() {
+	/usr/bin/pcdn-policy-gen.sh
+}
+
+stop() {
+	nft delete table inet n1_block 2>/dev/null
+	nft delete table inet pcdn_mark 2>/dev/null
+}
+
+boot() {
+	/usr/bin/pcdn-policy-gen.sh
+}

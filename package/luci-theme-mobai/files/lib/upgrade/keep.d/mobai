@@ -1,0 +1,9 @@
+# Persistent data and generated runtime files for Mobai built-in device manager.
+/etc/devnotes.db
+/etc/config/pcdn-policy
+/etc/config/oui
+/etc/init.d/pcdn-policy
+/etc/rc.d/S25pcdn-policy
+/usr/bin/pcdn-policy-gen.sh
+/www/cgi-bin/devnotes
+/usr/share/mobai/overlay-state

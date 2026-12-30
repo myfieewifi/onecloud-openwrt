@@ -1,0 +1,13 @@
+# Known upstream baselines -> private overlay variant.
+# Format: <baseline-sha256> <overlay-path-under-usr/share/luci-app-devmgr> <target-path>
+# Install/upgrade applies the matching overlay only when the installed upstream
+# file hashes to a listed baseline (or is this package's previous overlay whose
+# original baseline backup is listed).  12.13, 12.17 and 12.19 variants are kept.
+d158ef9e6f49f618986c0b4548f2cb2e0e4da1aa5f19fd60c0db11deae855e46 overlay/www/luci-static/resources/view/status/include/40_dhcp.js www/luci-static/resources/view/status/include/40_dhcp.js
+26b74214ed9998836d7ee5eb13a293a8ce14745ed0e923f92dc397012dc5e393 overlay-1217/www/luci-static/resources/view/status/include/40_dhcp.js www/luci-static/resources/view/status/include/40_dhcp.js
+22009f86a5085eee20fe7b2793795e4bba51903a7360e1c3c82913114243d9d5 overlay/www/luci-static/resources/view/status/include/60_wifi.js www/luci-static/resources/view/status/include/60_wifi.js
+0ee57bc2f1e85e17497482f6a595333064fc1c5729a5cb7ffa7c6942e559ec1d overlay/www/luci-static/resources/oui/oui.js www/luci-static/resources/oui/oui.js
+afa2216f30110ff898e08a8d42f4dd90ffb8f1be91e5ab94a51bbf5c7ab16fd0 overlay/usr/share/ucode/luci/template/header.ut usr/share/ucode/luci/template/header.ut
+4af1a02db200dc5ab8651d6a318f0472564ff022ef102200f6f44f684866e867 overlay-1217/usr/share/ucode/luci/template/header.ut usr/share/ucode/luci/template/header.ut
+3ca683df0bedef4f3432a5ae68e1e91599eb7def1e9a13793a34c62b101cce04 overlay/usr/share/ucode/luci/template/themes/argon/head.ut usr/share/ucode/luci/template/themes/argon/head.ut
+d6955eaaf5119ec785b5f56481d8857c771d881c09d4873d210e99caff06d943 overlay-1219/usr/share/ucode/luci/template/header.ut usr/share/ucode/luci/template/header.ut

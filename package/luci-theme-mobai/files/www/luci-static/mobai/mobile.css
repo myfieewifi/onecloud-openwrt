@@ -1,0 +1,848 @@
+/*
+ * luci-theme-mobai — mobile.css
+ * 仅在窄屏设备加载（header 中以 max-device-width: 854px 引入）
+ * 职责：表格拆成卡片、表单纵向堆叠、控件全宽、头部折叠
+ */
+
+/* ---------------------------------------------------------------- layout */
+
+body {
+	font-size: 14px;
+}
+
+.container {
+	padding: 0 12px;
+	max-width: 100%;
+}
+
+#maincontent {
+	padding-top: 14px;
+	padding-bottom: 90px;
+}
+
+/* ---------------------------------------------------------------- shell */
+
+/* 侧栏改为抽屉，主内容不再让位 */
+body.mb-shell {
+	padding-left: 0;
+}
+
+.mb-topbar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	position: sticky;
+	top: 0;
+	z-index: 720;
+	min-height: 54px;
+	padding: 0 12px;
+	border-bottom: 1px solid var(--mb-line);
+	background: var(--mb-glass-strong);
+	-webkit-backdrop-filter: blur(18px) saturate(180%);
+	backdrop-filter: blur(18px) saturate(180%);
+}
+
+.mb-topbar-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 14.5px;
+	font-weight: 600;
+}
+
+.mb-navtoggle {
+	display: inline-flex;
+	flex: 0 0 auto;
+	flex-direction: column;
+	justify-content: center;
+	gap: 4px;
+	width: 38px;
+	height: 38px;
+	padding: 0 9px;
+	border: 1px solid var(--mb-line);
+	border-radius: 10px;
+	background: var(--mb-surface);
+	color: var(--mb-text);
+	cursor: pointer;
+}
+
+.mb-navtoggle span {
+	display: block;
+	height: 1.6px;
+	border-radius: 2px;
+	background: currentColor;
+	transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+body.mb-nav-open .mb-navtoggle span:nth-child(1) {
+	transform: translateY(5.6px) rotate(45deg);
+}
+
+body.mb-nav-open .mb-navtoggle span:nth-child(2) {
+	opacity: 0;
+}
+
+body.mb-nav-open .mb-navtoggle span:nth-child(3) {
+	transform: translateY(-5.6px) rotate(-45deg);
+}
+
+.mb-sidebar {
+	z-index: 730;
+	width: 84vw;
+	max-width: 320px;
+	padding: 14px 10px 12px;
+	transform: translateX(-104%);
+	transition: transform 0.24s cubic-bezier(0.2, 0, 0.2, 1);
+	box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.5);
+}
+
+body.mb-nav-open .mb-sidebar {
+	transform: none;
+}
+
+.mb-sidebar .brand {
+	padding: 4px 8px 14px;
+}
+
+.nav a {
+	padding: 10px 11px;
+	font-size: 14px;
+}
+
+.mb-scrim {
+	display: none;
+}
+
+body.mb-nav-open .mb-scrim {
+	display: block;
+	position: fixed;
+	inset: 0;
+	z-index: 725;
+	background: rgba(8, 8, 12, 0.42);
+	-webkit-backdrop-filter: blur(2px);
+	backdrop-filter: blur(2px);
+}
+
+/* 抽屉外其余下拉仍用展开式 */
+.dropdown-menu,
+.menu-dropdown {
+	position: static;
+	display: none;
+	min-width: 0;
+	width: 100%;
+	margin: 4px 0 0;
+	padding: 4px;
+	box-shadow: none;
+	border-color: var(--mb-line);
+	border-radius: var(--mb-radius-sm);
+}
+
+.dropdown.open > ul.dropdown-menu {
+	display: block;
+}
+
+.dropdown:hover > ul.dropdown-menu {
+	display: none;
+}
+
+.dropdown-menu .dropdown-menu {
+	position: static;
+	left: auto;
+	margin-left: 8px;
+}
+
+.dropdown-menu a {
+	padding: 8px 10px;
+}
+
+/* 明暗切换：有侧栏时在栏内，登录页等无侧栏时浮在底部操作条上方 */
+body > .mobai-darktoggle {
+	right: 12px;
+	bottom: 84px;
+	width: 38px;
+	height: 38px;
+}
+
+/* ---------------------------------------------------------------- footer */
+
+footer .footer-inner {
+	padding: 12px;
+	font-size: 11px;
+	gap: 6px;
+}
+
+footer ul.breadcrumb {
+	margin-left: 0;
+	width: 100%;
+}
+
+footer ul.breadcrumb li a {
+	font-size: 11.5px;
+}
+
+/* ---------------------------------------------------------------- tabs */
+
+.tabs,
+.cbi-tabmenu {
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	scrollbar-width: none;
+	gap: 3px;
+	padding: 4px;
+	border-radius: var(--mb-radius-sm);
+}
+
+.tabs::-webkit-scrollbar,
+.cbi-tabmenu::-webkit-scrollbar {
+	display: none;
+}
+
+.tabs > li,
+.cbi-tabmenu > li {
+	flex: 0 0 auto;
+	max-width: none;
+}
+
+.tabs > li > a,
+.cbi-tabmenu > li > a {
+	padding: 6px 12px;
+	font-size: 12.5px;
+}
+
+.cbi-tab-descr {
+	margin: -6px 0 12px;
+}
+
+/* ------------------------------------------------------------- sections */
+
+.cbi-section {
+	padding: 12px 13px;
+	border-radius: var(--mb-radius-sm);
+	margin-bottom: 12px;
+}
+
+.cbi-map > h2 {
+	font-size: 17px;
+}
+
+.cbi-section-descr,
+.cbi-map-descr {
+	font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- forms */
+
+.cbi-value {
+	display: block;
+	padding: 11px 0;
+}
+
+.cbi-value.hidden {
+	display: none !important;
+}
+
+.cbi-value label.cbi-value-title {
+	display: block;
+	flex: none;
+	max-width: none;
+	width: 100%;
+	padding: 0 0 6px;
+	text-align: left;
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.cbi-value .cbi-value:last-child {
+	border-bottom: 0;
+}
+
+.cbi-value-field {
+	display: block;
+	flex: none;
+	width: 100%;
+	margin: 0;
+}
+
+.cbi-value-field > * {
+	max-width: 100%;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="search"],
+input[type="number"],
+input[type="email"],
+input[type="url"],
+input[type="tel"],
+input:not([type]),
+textarea,
+select,
+.cbi-select,
+.cbi-select select,
+.cbi-dropdown:not(.btn):not(.cbi-button),
+input.cbi-input-password {
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="number"],
+select {
+	height: 40px;
+	line-height: 38px;
+}
+
+textarea {
+	min-height: 84px;
+}
+
+.cbi-value-field .control-group {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.cbi-value-field .control-group > * {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+input[type="text"] + .cbi-button,
+input[type="password"] + .cbi-button,
+select + .cbi-button,
+input.cbi-input-password + .cbi-button {
+	margin-top: 6px;
+	width: 100%;
+}
+
+.cbi-value-field input[type="checkbox"],
+.cbi-value-field input[type="radio"] {
+	margin: 0 8px 0 0;
+}
+
+.cbi-checkbox,
+.cbi-radio {
+	display: flex;
+	align-items: center;
+	min-height: 34px;
+	margin-right: 0;
+}
+
+.cbi-value-field > div > .cbi-checkbox,
+.cbi-value-field > div > .cbi-radio {
+	display: flex;
+	flex-wrap: wrap;
+}
+
+.cbi-optionals {
+	margin-top: 8px;
+	padding-top: 8px;
+}
+
+.cbi-section-create {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	width: 100%;
+}
+
+.cbi-section-create > * {
+	flex: 1 1 auto;
+	margin: 0;
+}
+
+.cbi-dynlist > .add-item {
+	flex-wrap: wrap;
+}
+
+.cbi-dynlist > .add-item > input,
+.cbi-dynlist > .add-item > .cbi-input-text {
+	flex: 1 1 100%;
+}
+
+/* -------------------------------------------------------------- buttons */
+
+.btn,
+.cbi-button {
+	height: 38px;
+	padding: 0 14px;
+	font-size: 13.5px;
+	line-height: 36px;
+}
+
+button,
+input[type="button"],
+input[type="submit"],
+input[type="reset"] {
+	width: auto;
+}
+
+.actions,
+.cbi-page-actions {
+	position: sticky;
+	bottom: 0;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 10px;
+	margin: 14px -12px -12px;
+	border-radius: 0 0 var(--mb-radius-sm) var(--mb-radius-sm);
+	box-shadow: 0 -6px 18px -12px rgba(0, 0, 0, 0.35);
+}
+
+.cbi-page-actions button,
+.cbi-page-actions .cbi-button {
+	flex: 1 1 0;
+	min-width: 0;
+	padding: 0 8px;
+}
+
+.cbi-page-actions .secondary-action {
+	flex: 1 1 100%;
+	order: 2;
+	margin: 0;
+	text-align: left;
+}
+
+.cbi-page-actions > form {
+	flex: 1 1 0;
+	display: flex;
+}
+
+.cbi-page-actions > form > .cbi-button {
+	width: 100%;
+}
+
+/* -------------------------------------------------- table → card 布局 */
+
+.table {
+	display: block;
+	width: 100%;
+	margin-bottom: 12px;
+	font-size: 13px;
+}
+
+.tr {
+	display: block;
+	position: relative;
+	margin: 0 0 10px;
+	padding: 8px 10px;
+	background: var(--mb-surface);
+	border: 1px solid var(--mb-line);
+	border-radius: var(--mb-radius-sm);
+	box-shadow: var(--mb-shadow-sm);
+}
+
+.tr.table-titles,
+.tr.cbi-section-table-titles {
+	display: none;
+}
+
+.table .tr:first-child .th,
+.table .tr:first-child .td {
+	border-top: 0;
+}
+
+.table .th,
+.table .td {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	width: auto !important;
+	padding: 6px 0;
+	border: 0;
+	border-top: 1px dashed var(--mb-line);
+	text-align: right;
+	line-height: 1.5;
+}
+
+.table .td:first-child,
+.table .th:first-child {
+	border-top: 0;
+}
+
+.table .th {
+	color: var(--mb-text-2);
+	font-size: 11.5px;
+	letter-spacing: 0.04em;
+	text-transform: none;
+	white-space: normal;
+	padding-top: 4px;
+	padding-bottom: 4px;
+}
+
+.td[data-title]::before,
+.th[data-title]::before,
+.cbi-section-table-row[data-title]::before,
+.cbi-section-table-titles.named::before,
+.cbi-section-table-descr.named::before {
+	content: attr(data-title);
+	flex: 0 0 38%;
+	max-width: 38%;
+	color: var(--mb-text-2);
+	font-size: 11.5px;
+	font-weight: 600;
+	text-align: left;
+	white-space: normal;
+	word-break: break-word;
+}
+
+.cbi-section-table-row[data-title]::before {
+	display: block;
+	flex: none;
+	max-width: none;
+	margin: 0 0 6px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--mb-line);
+	color: var(--mb-text);
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.td[data-description]::after {
+	content: attr(data-description);
+	display: block;
+	flex: 1 1 100%;
+	margin-top: 2px;
+	color: var(--mb-text-3);
+	font-size: 11.5px;
+	text-align: right;
+}
+
+.td.cbi-value-field[data-widget="CBI.DummyValue"],
+.td.cbi-value-field[data-widget="CBI.FlagValue"],
+.td.cbi-value-field[data-widget="dvalue"],
+.td.cbi-value-field[data-widget="fvalue"] {
+	justify-content: space-between;
+}
+
+.table .td select,
+.table .td .cbi-select,
+.table .td .cbi-dropdown:not(.btn):not(.cbi-button),
+.table.cbi-section-table input[type="text"],
+.table.cbi-section-table input[type="password"],
+.table.cbi-section-table textarea {
+	width: 100%;
+	max-width: 100%;
+	flex: 1 1 58%;
+	min-width: 0;
+}
+
+.td[data-widget="button"],
+.td.cbi-section-actions {
+	display: flex;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 6px;
+	border-top: 1px dashed var(--mb-line);
+	padding-top: 8px;
+	margin-top: 2px;
+}
+
+.td.cbi-section-actions::before,
+.td[data-widget="button"]::before {
+	display: none;
+	content: none;
+}
+
+.td.cbi-section-actions > * {
+	flex-wrap: wrap;
+}
+
+.td.cbi-section-actions .cbi-button {
+	height: 32px;
+	line-height: 30px;
+}
+
+.cbi-section-table + .cbi-section-create {
+	margin-top: 4px;
+}
+
+/* 一句话表格（键值对）保持紧凑 */
+.table[width="33%"] .td,
+.table[width="100%"] .td {
+	width: auto !important;
+}
+
+/* 进程、启动项等窄列表 */
+[data-page="admin-status-processes"] .td[data-name="PID"],
+[data-page="admin-status-processes"] .td[data-name="USER"] {
+	flex: 0 0 auto;
+}
+
+[data-page="admin-system-startup"] .td[data-widget="button"]::before,
+[data-page="admin-system-fstab"] .td[data-widget="button"]::before,
+[data-page="admin-status-processes"] .td[data-widget="button"]::before {
+	display: none;
+}
+
+[data-name="bridge-vlan"] > div {
+	width: 100%;
+}
+
+[data-name="bridge-vlan"] .td[data-title]::before,
+[data-page="admin-network-network"] .td[data-title]::before {
+	flex: 0 0 34%;
+	max-width: 34%;
+}
+
+#cbi-network-switch_vlan .th,
+#cbi-network-switch_vlan .td {
+	width: auto;
+}
+
+#cbi-network-switch_vlan .td.cbi-section-actions > * {
+	flex-wrap: wrap;
+}
+
+[data-page="admin-network-network"] .td[data-name="_ifacebox"],
+[data-page="admin-network-network"] .td[data-name="_ifacestat"],
+body[data-page="admin-network-wireless"] .td[data-name="_badge"],
+body[data-page="admin-network-wireless"] .td[data-name="_stat"] {
+	display: block;
+	text-align: center;
+}
+
+body[data-page="admin-network-wireless"] .td[data-name="_badge"]::before,
+body[data-page="admin-network-wireless"] .td[data-name="_stat"]::before {
+	display: none;
+	content: none;
+}
+
+.td .ifacebox {
+	display: flex;
+	margin: 0 auto;
+	width: 100%;
+}
+
+.td .ifacebox .ifacebox-head,
+.td .ifacebox .ifacebox-body {
+	text-align: center;
+}
+
+.td .ifacebox .ifacebox-head > *,
+.ifacebox .ifacebox-body > * {
+	display: block;
+}
+
+#wifi_assoclist_table .td {
+	justify-content: space-between;
+}
+
+/* ---------------------------------------------------------------- modal */
+
+#modal_overlay {
+	padding: 16px 10px;
+	align-items: flex-start;
+}
+
+.modal {
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	padding: 16px 16px 12px;
+	border-radius: 16px;
+}
+
+#modal_overlay > .modal.login {
+	max-width: 100%;
+	margin-top: 4vh;
+	padding: 24px 20px 18px;
+}
+
+.modal > .button-row > button {
+	flex: 1 1 100%;
+}
+
+/* ------------------------------------------------------------ utilities */
+
+.hide-sm {
+	display: none !important;
+}
+
+.cbi-dropdown[open] > ul.dropdown {
+	max-width: 100%;
+	min-width: 100%;
+}
+
+.cbi-tooltip {
+	position: fixed;
+	left: 10px !important;
+	right: 10px;
+	top: auto !important;
+	bottom: 16px;
+	max-width: calc(100% - 20px);
+	white-space: normal;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.cbi-tooltip-container:hover .cbi-tooltip:not(:empty) {
+	opacity: 1;
+}
+
+.cbi-progressbar {
+	min-width: 120px;
+	width: 100%;
+}
+
+/* ------------------------------------------------ 兼容补充（列宽/别名） */
+
+.table .td.cbi-dropdown-open {
+	overflow: visible;
+}
+
+.col-1 {
+	flex: 1 1 30px !important;
+}
+.col-2 {
+	flex: 2 2 60px !important;
+}
+.col-3 {
+	flex: 3 3 90px !important;
+}
+.col-4 {
+	flex: 4 4 120px !important;
+}
+.col-5 {
+	flex: 5 5 150px !important;
+}
+.col-6 {
+	flex: 6 6 180px !important;
+}
+.col-7 {
+	flex: 7 7 210px !important;
+}
+.col-8 {
+	flex: 8 8 240px !important;
+}
+.col-9 {
+	flex: 9 9 270px !important;
+}
+.col-10 {
+	flex: 10 10 300px !important;
+}
+
+.hide-xs {
+	display: none !important;
+}
+
+.td.cbi-value-field[data-widget="CBI.Button"],
+.td.cbi-value-field[data-widget="button"] {
+	flex: 1 1 100%;
+	justify-content: flex-end;
+	margin: 1px 0 !important;
+	line-height: 2em;
+}
+
+.cbi-page-actions .cbi-button-negative,
+.cbi-page-actions .cbi-button-primary,
+.cbi-page-actions .cbi-button-apply {
+	flex: 3 1 0;
+}
+
+.dropdown-toggle {
+	cursor: pointer;
+}
+
+/* ------------------------------------------------- 图标栏在窄屏不生效 */
+
+html[data-rail="true"] body.mb-shell {
+	padding-left: 0;
+}
+
+html[data-rail="true"] .mb-sidebar,
+html[data-rail="true"] .mb-sidebar:hover,
+html[data-rail="true"] .mb-sidebar:focus-within {
+	width: 84vw;
+	max-width: 320px;
+	padding: 14px 10px 12px;
+	box-shadow: none;
+}
+
+html[data-rail="true"] .mb-sidebar .brand {
+	justify-content: flex-start;
+	padding: 4px 8px 14px;
+}
+
+html[data-rail="true"] .mb-sidebar .brand-name,
+html[data-rail="true"] .nav-label {
+	display: inline;
+}
+
+html[data-rail="true"] .nav a {
+	justify-content: flex-start;
+	padding: 10px 11px;
+}
+
+html[data-rail="true"] .nav-icon {
+	margin-right: 10px;
+}
+
+html[data-rail="true"] .nav a.menu::after {
+	display: block;
+}
+
+html[data-rail="true"] .nav .dropdown-menu {
+	position: static;
+	display: none;
+	min-width: 0;
+	margin: 2px 0 6px 6px;
+	padding: 3px 0 3px 8px;
+	background: transparent;
+	border: 0;
+	border-left: 1px solid var(--mb-line);
+	border-radius: 0;
+	box-shadow: none;
+}
+
+html[data-rail="true"] .nav .dropdown.open > .dropdown-menu {
+	display: block;
+}
+
+html[data-rail="true"] .mb-sidebar-foot {
+	flex-direction: row;
+	gap: 6px;
+}
+
+html[data-rail="true"] .mb-sidebar-foot .pull-right {
+	justify-content: flex-end;
+	margin-left: auto;
+	gap: 6px;
+}
+
+/* ---------------------------------------------------------- 命令面板 */
+
+.mb-palette {
+	padding: 6vh 10px 10px;
+}
+
+.mb-palette-box {
+	max-width: 100%;
+	border-radius: 14px;
+}
+
+.mb-palette-list {
+	max-height: 56vh;
+}
+
+.mb-palette-trail {
+	display: none;
+}
+
+.mb-palette-input {
+	height: 44px;
+	font-size: 14px;
+}
+
+/* 外观面板贴满宽度 */
+.mb-appearance,
+html[data-rail="true"] .mb-appearance {
+	left: -4px;
+	right: -4px;
+	bottom: calc(100% + 8px);
+	width: auto;
+}

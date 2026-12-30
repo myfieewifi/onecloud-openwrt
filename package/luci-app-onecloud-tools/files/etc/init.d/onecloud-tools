@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+# 开机按 uci 里保存的设置恢复 CPU 调速器与频率上限。
+# 顺序很重要：先切调速器，再写 scaling_max_freq（performance 会锁频）。
+
+START=99
+
+start() {
+	local CF=/sys/devices/system/cpu/cpu0/cpufreq
+	local gov max
+
+	[ -r "$CF/scaling_governor" ] || return 0
+
+	gov=$(uci -q get onecloud-tools.settings.governor)
+	max=$(uci -q get onecloud-tools.settings.max_freq)
+
+	if [ -n "$gov" ]; then
+		case " $(cat $CF/scaling_available_governors 2>/dev/null) " in
+			*" $gov "*) echo "$gov" > "$CF/scaling_governor" 2>/dev/null ;;
+		esac
+	fi
+
+	if [ -n "$max" ]; then
+		echo "$max" > "$CF/scaling_max_freq" 2>/dev/null
+	fi
+
+	return 0
+}
+
+reload() {
+	start
+}

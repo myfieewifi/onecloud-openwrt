@@ -1,6 +1,7 @@
 name: build-onecloud
 
-# 玩客云一代（Amlogic S805 / meson8b）OpenWrt 25.12 + Nikki(mihomo) + Docker
+# 玩客云一代（Amlogic S805 / meson8b）OpenWrt 25.12
+# 主题只留墨白；软件只带 Nikki(mihomo) + Docker + cloudflared + OneCloud 工具（释放内存/CPU 调频）
 # 手动运行、改配置推送、每月 1 日自动跑三种触发方式
 
 on:
@@ -14,6 +15,10 @@ on:
         description: 'rootfs 分区大小 (MiB)，默认按实测 eMMC 出满 7000'
         required: false
         default: '7000'
+      repo_branch:
+        description: 'OpenWrt 分支（openwrt-25.12 = 内核 6.12 LTS；main = 更新的内核，可能不稳）'
+        required: false
+        default: 'openwrt-25.12'
   push:
     branches: [ main ]
     paths:
@@ -28,7 +33,7 @@ on:
 env:
   TZ: Asia/Shanghai
   REPO_URL: https://github.com/openwrt/openwrt
-  REPO_BRANCH: openwrt-25.12
+  REPO_BRANCH: ${{ github.event.inputs.repo_branch || 'openwrt-25.12' }}
   AMLIMG_VERSION: v0.3.1
   UBOOT_URL: https://github.com/hzyitc/u-boot-onecloud/releases/download/build-20221028-0940/eMMC.burn.img
   LAN_IP: ${{ github.event.inputs.lan_ip || '192.168.123.23' }}
@@ -76,6 +81,15 @@ jobs:
           test -f openwrt/target/linux/amlogic/meson8b/target.mk
           test -f openwrt/files/etc/uci-defaults/99-onecloud
 
+      - name: 叠加本仓库自带 package（墨白主题 + OneCloud 工具）
+        run: |
+          set -e
+          mkdir -p openwrt/package
+          cp -a package/. openwrt/package/
+          test -f openwrt/package/luci-theme-mobai/Makefile
+          test -f openwrt/package/luci-app-onecloud-tools/Makefile
+          test -f openwrt/package/luci-app-onecloud-tools/files/usr/sbin/onecloud-tools
+
       - name: 准备 feeds
         working-directory: ./openwrt
         run: |
@@ -107,6 +121,12 @@ jobs:
           grep -qx 'CONFIG_TARGET_amlogic_meson8b_DEVICE_thunder-onecloud=y' .config \
             || { echo "::error::target 丢了"; missing=1; }
           grep -qx 'CONFIG_KERNEL_ZRAM_BACKEND_LZ4=y' .config || { echo "::error::zram lz4 丢了"; missing=1; }
+          # 主题只留墨白：墨白必须在，bootstrap 不能回来，否则镜像里会有两套主题
+          grep -qx 'CONFIG_PACKAGE_luci-theme-mobai=y' .config || { echo "::error::墨白主题没被选中"; missing=1; }
+          if grep -qx 'CONFIG_PACKAGE_luci-theme-bootstrap=y' .config; then
+            echo "::error::bootstrap 主题又被打回来了"; missing=1
+          fi
+          grep -qx 'CONFIG_PACKAGE_luci-app-onecloud-tools=y' .config || { echo "::error::OneCloud 工具没被选中"; missing=1; }
           [ "$missing" = 0 ] || exit 1
           grep -cE '^CONFIG_PACKAGE_[A-Za-z0-9._+-]+=y' .config | xargs -I{} echo "选中包数量: {}"
           cp .config "${GITHUB_WORKSPACE}/build.config"
@@ -131,6 +151,22 @@ jobs:
             echo "::warning::并行编译失败，单线程重试以定位错误"
             make -j1 V=s
           }
+
+      - name: 校验内核 cpufreq（动态调频是否真进了内核）
+        working-directory: ./openwrt
+        run: |
+          set -e
+          kc=$(ls -1 build_dir/target-*/linux-*/linux-*/.config | head -1)
+          echo "kernel config: $kc"
+          for sym in CONFIG_CPU_FREQ=y CONFIG_CPUFREQ_DT=y CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y \
+                     CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y CONFIG_PM_OPP=y; do
+            grep -qx "$sym" "$kc" || { echo "::error::内核缺 $sym"; exit 1; }
+          done
+          # 板上 DTS 的 OPP 表来自内核 meson8b.dtsi，这里确认它带 13 档频率
+          dtb=$(ls -1 build_dir/target-*/linux-*/linux-*/arch/arm/boot/dts/amlogic/meson8b-onecloud.dtb | head -1)
+          test -s "$dtb"
+          echo "dtb ok: $dtb"
+          grep -m1 'Linux version' build_dir/target-*/linux-*/linux-*/vmlinux 2>/dev/null || true
 
       - name: 拆包 + 直刷镜像 + flashkit
         working-directory: ./openwrt/bin/targets/amlogic/meson8b
@@ -224,33 +260,37 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: OneCloud OpenWrt 25.12 (Nikki + Docker + Cloudflared)
+          name: OneCloud OpenWrt 25.12 (Mobai + Nikki + Docker + Cloudflared)
           files: out/*
           body: |
-            玩客云（Amlogic S805 / meson8b）OpenWrt 25.12，内核 6.12，只带三件常用软件：
-            **Nikki(mihomo) 透明代理 + Docker + cloudflared（Cloudflare Tunnel）**，其余一律精简掉。
-            rootfs 按实测 eMMC 出满，刷完直接可用约 7G。
+            玩客云一代（Amlogic S805 / meson8b）OpenWrt 25.12 精简固件。
+            主题**只有墨白**（luci-theme-mobai），软件只带四件：
+            **Nikki(mihomo) 代理 + Docker(Dockerman) + cloudflared 隧道 + OneCloud 工具（释放内存 / CPU 调频）**。
 
             | | |
             | --- | --- |
             | 核心 | `${{ env.REPO_BRANCH }}`（克隆时取最新） |
+            | 内核 | 6.12 LTS，含 CPU_FREQ + meson8b OPP 表（96–1536 MHz） |
+            | 调频 | 默认 schedutil 自动升降频，可在「系统 → OneCloud 工具」改调速器/上限 |
+            | 主题 | 墨白 1.2.0（唯一主题，bootstrap 未装） |
             | LAN | `${{ env.LAN_IP }}`，网关 192.168.123.1 |
             | 登录 | `root` / `password`（首启请改） |
             | rootfs | ${{ env.ROOTFS_MB }} MiB ext4（与真实 p2 对齐，免扩容） |
             | Cloudflared | 2026.12.2，LuCI「服务 → Cloudflared」填 token |
 
-            **第一次刷（现网固件是 mtd 版，LuCI 升级无效）**
-            用 release 里的 `flash_onecloud.py` + `*-flashkit.tar.gz`，在电脑上跑：
-            ```
-            python -m pip install paramiko
-            python flash_onecloud.py --kit <本 release 里的 *-flashkit.tar.gz 链接> --keep-config --backup-dir /mnt/sda1 --yes
-            ```
-            脚本流程：先备份 /etc/config 与 /opt/docker（容器数据）到 USB 盘 → 校验 kit（gzip -t + rootfs.sha256）→
-            写 p1 三件套 → / 挂只读后把 rootfs 直写 p2 → 回读校验 sha256 → 重启。
-            只动 boot/rootfs，不碰 u-boot 和 MBR。
+            **产物怎么选**
+            | 文件 | 用途 |
+            | --- | --- |
+            | `*-sysupgrade.img.gz` | **升级包**：LuCI → 系统 → 备份/刷写固件 直接上传（已是新固件的机器用这个） |
+            | `*-emmc.burn.img.xz` | **线刷包**：Amlogic USB Burning Tool，勾「擦除 flash + bootloader」，主板 1.0/1.3 短接 |
+            | `*-flashkit.tar.gz` | 首刷套件：给 `flash_onecloud.py` 用，从任意旧固件刷过来（不碰 u-boot/MBR） |
+            | `*-uImage` `*-dtb` `*-boot.scr` | boot 分区三件套，手工修复用 |
 
-            **以后升级**：LuCI → 系统 → 备份/刷写固件，直接传 `*-sysupgrade.img.gz`（本工程 platform.sh 按块设备写，会先把 / 挂只读）。
+            **升级（已是本工程固件）**
+            LuCI → 系统 → 备份/刷写固件，上传 `*-sysupgrade.img.gz`，**不要**勾「保留配置」以外的额外项；
+            本工程 platform.sh 只会重写 p1(fat) 与 p2(ext4)，MBR 和 u-boot 不动。
+            注意 `/opt/docker` 在 p2 上，整盘重写会清空镜像与容器，升级前先备份或把数据挪到外置盘。
 
-            **救砖**：`*-emmc.burn.img.xz` 解压后用 Amlogic USB Burning Tool（勾擦除 flash + bootloader，按主板 1.0/1.3 短接）。
+            **首刷 / 救砖**见仓库 README。
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

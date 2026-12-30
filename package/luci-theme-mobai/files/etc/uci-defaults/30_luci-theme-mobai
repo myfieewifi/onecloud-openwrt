@@ -1,0 +1,19 @@
+#!/bin/sh
+# Register the Mobai LuCI theme in /etc/config/luci.
+# Idempotent; safe to run on every install/upgrade or boot.
+
+command -v uci >/dev/null 2>&1 || exit 0
+
+if ! uci -q get luci.themes.Mobai >/dev/null 2>&1; then
+	uci -q set luci.themes.Mobai='/luci-static/mobai'
+fi
+
+# Activate on first install only when nothing (or only the built-in Bootstrap
+# theme) is selected. An explicitly chosen theme is never overridden.
+base="$(uci -q get luci.main.mediaurlbase 2>/dev/null)"
+if [ -z "$base" ] || [ "$base" = "/luci-static/bootstrap" ]; then
+	uci -q set luci.main.mediaurlbase='/luci-static/mobai'
+fi
+
+uci -q commit luci
+exit 0

@@ -1,0 +1,6 @@
+config settings 'settings'
+	# schedutil：内核自带的利用率驱动调速器，动态范围 96MHz~1536MHz。
+	# 想固定全速改成 performance，想省电改成 ondemand / powersave。
+	option governor 'schedutil'
+	# 可选：频率上限（kHz），留空表示用满 1536MHz。
+	# option max_freq '1536000'

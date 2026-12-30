@@ -1,0 +1,184 @@
+#!/bin/sh
+# devnotes - LAN device notes tool (standalone CGI, no jq dependency)
+# URL: http://192.168.123.1/cgi-bin/devnotes
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+DB=/etc/devnotes.db
+[ -f "$DB" ] || : > "$DB"
+
+# ---------- access control: LAN / WireGuard / loopback only ----------
+case "$REMOTE_ADDR" in
+	192.168.123.*|10.66.66.*|127.0.0.1|::1|::ffff:127.0.0.1) ;;
+	*)
+		printf 'Status: 403\r\nContent-Type: text/plain\r\n\r\nforbidden\n'
+		exit 0
+		;;
+esac
+
+# ---------- helpers ----------
+urldecode() {
+	printf '%s' "$1" | awk 'BEGIN{
+		hex="0123456789abcdef";
+		for(i=0;i<16;i++){V[substr(hex,i+1,1)]=i;V[toupper(substr(hex,i+1,1))]=i}
+	}{
+		s=$0;out="";
+		for(j=1;j<=length(s);j++){
+			c=substr(s,j,1);
+			if(c=="%"){b=V[substr(s,j+1,1)]*16+V[substr(s,j+2,1)];j+=2;out=out sprintf("%c",b)}
+			else if(c=="+"){out=out " "}
+			else{out=out c}
+		}
+		printf "%s",out
+	}'
+}
+
+getp() { printf '%s\n' "$PAIRS" | sed -n "s/^$1=//p" | head -n 1; }
+
+# Escape a single-line string as JSON text (without surrounding quotes).
+json_escape() {
+	awk '{
+		gsub(/\\/,"\\\\");
+		gsub(/"/,"\\\"");
+		gsub(/\t/,"\\t");
+		gsub(/\r/,"\\r");
+		printf "%s", $0
+	}'
+}
+
+# ---------- parse query ----------
+PAIRS=$(printf '%s' "$QUERY_STRING" | tr '&' '\n')
+ACTION=$(getp action)
+LANPFX=$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d. -f1-3)
+[ -n "$LANPFX" ] || LANPFX=192.168.123
+
+# ---------- collect device data ----------
+collect() {
+	RAW=$(mktemp)
+	# DHCP v4 leases (LAN subnet only)
+	awk -v pfx="$LANPFX." 'index($3,pfx)==1 {print "lease\t"toupper($2)"\t"$3"\t"(($4=="*")?"":$4)"\t"}' /tmp/dhcp.leases 2>/dev/null >> "$RAW"
+	# neighbors (LAN side, v4 only, LAN subnet only; IPv6-only devices are hidden)
+	ip neigh show dev br-lan 2>/dev/null | awk -v pfx="$LANPFX." '{
+		ip=$1;mac="";state=$NF;
+		for(i=1;i<=NF;i++)if($i=="lladdr")mac=$(i+1);
+		if(ip ~ /:/) next
+		if(index(ip,pfx)!=1) next
+		if(mac!=""&&state!="INCOMPLETE"&&state!="FAILED")
+			print "neigh\t"toupper(mac)"\t"ip"\t\t"state
+	}' >> "$RAW"
+	# wifi stations (iwinfo assoclist; this QWRT image has no iw)
+	for WIF in ra0 rai0 ra1 rai1 ra2 rai2 ra3 rai3 ra4 rai4; do
+		iwinfo "$WIF" assoclist 2>/dev/null | awk -v IFN="$WIF" '
+			function emit(){ if(mac!="")printf "wifi\t%s\t\t\t%s %s dBm rx %s tx %s\n",mac,IFN,sig,rxv,txv }
+			/^[0-9A-Fa-f][0-9A-Fa-f]:/ { emit(); mac=toupper($1); sig=$2; rxv="?"; txv="?"; next }
+			/RX:/ { rxv=$2" "$3; sub(/,$/,"",rxv) }
+			/TX:/ { txv=$2" "$3; sub(/,$/,"",txv) }
+			END { emit() }
+		' >> "$RAW"
+	done
+	# merge with notes DB, one line per MAC: mac\tip\tname\tnote\tonline\tsrc
+	awk -F'\t' '
+		FILENAME==ARGV[1]{note[$1]=$2;next}
+		{
+			mac=$2;kind=$1;ip=$3;name=$4;extra=$5;
+			if(!(mac in first))first[mac]=1;
+			if(kind=="lease"){
+				leased[mac]=1;
+				if(name!="")host[mac]=name;
+				if(ip!="")addip(mac,ip);
+			}else if(kind=="neigh"){
+				if(ip!="")addip(mac,ip);
+				neigh[mac]=extra;
+			}else if(kind=="wifi"){
+				wifi[mac]=extra;
+			}
+		}
+		function addip(m,ip){
+			if(ips[m]=="")ips[m]=ip;
+			else if(((","ips[m]",")!~(","ip",")))ips[m]=ips[m]","ip;
+		}
+		END{
+			for(m in first){
+				# only devices present on IPv4 (or with a v4 LAN lease)
+				if(ips[m]=="" && !leased[m]) continue;
+				ip4=ips[m]; sub(/,.*/,"",ip4);
+				online=((m in wifi)||(m in neigh))?"1":"0";
+				src=(m in wifi)?("WiFi " wifi[m]):((m in neigh)?"LAN":(leased[m]?"lease":""));
+				printf "%s\t%s\t%s\t%s\t%s\t%s\n",m,ip4,host[m],note[m],online,src
+			}
+		}
+	' "$DB" "$RAW" | sort -t"$(printf '\t')" -k5,5r -k3,3
+	rm -f "$RAW"
+}
+
+# Render collected TSV rows as a JSON array.
+list_json() {
+	collect | awk -F'\t' '
+		function esc(s){
+			gsub(/\\/,"\\\\",s);
+			gsub(/"/,"\\\"",s);
+			gsub(/\t/,"\\t",s);
+			gsub(/\r/,"\\r",s);
+			return s;
+		}
+		BEGIN { printf "[" }
+		{
+			if (NR > 1) printf ",";
+			printf "{\"mac\":\"%s\",\"ip\":\"%s\",\"name\":\"%s\",\"note\":\"%s\",\"online\":%s,\"src\":\"%s\"}",
+				esc($1), esc($2), esc($3), esc($4), ($5=="1"?"true":"false"), esc($6);
+		}
+		END { printf "]\n" }
+	'
+}
+
+# ---------- dispatch ----------
+case "$ACTION" in
+	list)
+		printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+		list_json
+		;;
+	save)
+		MAC=$(urldecode "$(getp mac)" | tr 'a-f' 'A-F')
+		NOTE=$(urldecode "$(getp note)" | tr -d '\000-\037')
+		case "$MAC" in
+			[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]) ;;
+			*)
+				printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"error":"bad mac"}'
+				exit 0
+				;;
+		esac
+		T=$(mktemp)
+		awk -F'\t' -v m="$MAC" '$1!=m' "$DB" > "$T"
+		[ -n "$NOTE" ] && printf '%s\t%s\n' "$MAC" "$NOTE" >> "$T"
+		cat "$T" > "$DB"
+		rm -f "$T"
+		NOTE_JSON=$(printf '%s' "$NOTE" | json_escape)
+		printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"ok":true,"note":"%s"}\n' "$NOTE_JSON"
+		;;
+	del)
+		MAC=$(urldecode "$(getp mac)" | tr 'a-f' 'A-F')
+		case "$MAC" in
+			[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]:[0-9A-F][0-9A-F]) ;;
+			*)
+				printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"error":"bad mac"}'
+				exit 0
+				;;
+		esac
+		T=$(mktemp)
+		awk -F'\t' -v m="$MAC" '$1!=m' "$DB" > "$T"
+		cat "$T" > "$DB"
+		rm -f "$T"
+		printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"ok":true}'
+		;;
+	regen)
+		# re-generate nft rulesets (pcdn block/mark) from uci pcdn-policy
+		if [ -x /usr/bin/pcdn-policy-gen.sh ]; then
+			/usr/bin/pcdn-policy-gen.sh >/dev/null 2>&1
+			printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"ok":true}'
+		else
+			printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"error":"gen script missing"}'
+		fi
+		;;
+	*)
+		printf 'Status: 302 Found\r\nLocation: /cgi-bin/luci/admin/dashboard\r\nContent-Length: 0\r\n\r\n'
+		;;
+esac
+exit 0

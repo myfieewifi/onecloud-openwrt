@@ -1,0 +1,13 @@
+{
+	"admin/system/onecloud-tools": {
+		"title": "OneCloud 工具",
+		"order": 95,
+		"action": {
+			"type": "view",
+			"path": "onecloud/tools"
+		},
+		"depends": {
+			"acl": [ "luci-app-onecloud-tools" ]
+		}
+	}
+}

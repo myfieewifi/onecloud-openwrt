@@ -1,0 +1,244 @@
+#!/bin/sh
+# Mobai theme: apply/restore private OUI & status-page overlays against known
+# upstream baselines (idempotent). Built-in device-manager backend helper.
+# Usage: mobai-overlays apply|restore|status
+set -u
+
+R="${IPKG_INSTROOT:-${PKG_INSTROOT:-}}"
+case "$R" in
+	/|"") R="" ;;
+	*) R="${R%/}" ;;
+esac
+
+SHARE=/usr/share/mobai
+OVROOT="$SHARE/overlays"
+STATE="$SHARE/overlay-state"
+APPLIED="$STATE/applied"
+BACKUP="$STATE/backup"
+ABSENT="$STATE/absent"
+LOG_FILE="${MOBAI_OVERLAY_LOG:-/tmp/mobai-overlays.log}"
+
+LOG() { echo "mobai-overlays: $*" >>"$LOG_FILE"; }
+
+TARGETS="usr/share/ucode/luci/template/header.ut usr/share/ucode/luci/template/themes/argon/head.ut www/luci-static/resources/view/status/include/40_dhcp.js www/luci-static/resources/view/status/include/60_wifi.js www/luci-static/resources/oui/oui.js"
+ICONS="cloud router phicomm tv heater fridge fan plug camera speaker aircon light vacuum xunlei"
+
+known_sha() {
+	awk -v rel="$1" '!/^#/ && NF >= 3 && $3 == rel { print $1; exit }' "$R$SHARE/core.sha256" 2>/dev/null
+}
+
+overlay_for_sha() {
+	awk -v rel="$1" -v sha="$2" '!/^#/ && NF >= 3 && $1 == sha && $3 == rel { print $2; exit }' "$R$SHARE/core.sha256" 2>/dev/null
+}
+
+apply_core() {
+	rel="$1"
+	dst="$R/$rel"
+	[ -f "$dst" ] || { LOG "skip $rel (target absent)"; return 0; }
+
+	old_applied="$R$APPLIED/$rel"
+	backup="$R$BACKUP/$rel"
+	abspath="$R$ABSENT/$rel"
+
+	src=""
+	mode=""
+	for ov in $(awk -v rel="$rel" '!/^#/ && NF >= 3 && $3 == rel { print $2 }' "$R$SHARE/core.sha256" 2>/dev/null); do
+		if [ -f "$R$OVROOT/$ov" ] && cmp -s "$R$OVROOT/$ov" "$dst"; then
+			src="$R$OVROOT/$ov"
+			mode="current"
+			break
+		fi
+	done
+
+	if [ -z "$src" ] && [ -f "$old_applied" ] && cmp -s "$old_applied" "$dst"; then
+		if [ -f "$backup" ]; then
+			bsha="$(sha256sum "$backup" | awk '{ print $1 }')"
+			ov="$(overlay_for_sha "$rel" "$bsha")"
+			if [ -n "$ov" ] && [ -f "$R$OVROOT/$ov" ]; then
+				src="$R$OVROOT/$ov"
+				mode="old-applied"
+			fi
+		fi
+		[ -n "$src" ] || { LOG "skip $rel (previous overlay has no known baseline backup)"; return 0; }
+	fi
+
+	if [ -z "$src" ]; then
+		dsha="$(sha256sum "$dst" | awk '{ print $1 }')"
+		ov="$(overlay_for_sha "$rel" "$dsha")"
+		if [ -n "$ov" ] && [ -f "$R$OVROOT/$ov" ]; then
+			src="$R$OVROOT/$ov"
+			mode="baseline"
+		else
+			LOG "skip $rel (upstream file not a known baseline; left untouched)"
+			mkdir -p "$(dirname "$R$STATE/skipped/$rel")"
+			: > "$R$STATE/skipped/$rel"
+			return 0
+		fi
+	fi
+
+	if cmp -s "$src" "$dst"; then
+		mkdir -p "$(dirname "$R$APPLIED/$rel")"
+		cp -f "$src" "$R$APPLIED/$rel"
+		chmod 644 "$R$APPLIED/$rel"
+		rm -f "$R$STATE/skipped/$rel"
+		LOG "already current: $rel"
+		return 0
+	fi
+
+	if [ "$mode" = "baseline" ]; then
+		mkdir -p "$(dirname "$backup")"
+		cp -p "$dst" "$backup"
+		rm -f "$abspath"
+	fi
+
+	mkdir -p "$(dirname "$dst")" "$(dirname "$R$APPLIED/$rel")"
+	if cp -f "$src" "$dst"; then
+		chmod 644 "$dst"
+		cp -f "$src" "$R$APPLIED/$rel"
+		chmod 644 "$R$APPLIED/$rel"
+		rm -f "$R$STATE/skipped/$rel"
+		LOG "applied: $rel"
+	else
+		LOG "failed to apply: $rel"
+	fi
+}
+
+apply_icon() {
+	icon="$1"
+	rel="www/luci-static/resources/oui/$icon.svg"
+	src="$R$SHARE/oui-icons/$icon.svg"
+	dst="$R/$rel"
+	[ -f "$src" ] || return 0
+
+	if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+		mkdir -p "$(dirname "$R$APPLIED/$rel")"
+		cp -f "$src" "$R$APPLIED/$rel"
+		LOG "already current icon: $rel"
+		return 0
+	fi
+
+	old_applied="$R$APPLIED/$rel"
+	abspath="$R$ABSENT/$rel"
+
+	if [ -f "$dst" ]; then
+		if [ -f "$old_applied" ] && cmp -s "$old_applied" "$dst"; then
+			:
+		elif [ -z "$R" ] && apk info -W "$dst" >/dev/null 2>&1; then
+			LOG "skip icon $rel (owned by another package)"
+			return 0
+		else
+			LOG "skip icon $rel (unexpected existing unowned file)"
+			return 0
+		fi
+	else
+		mkdir -p "$(dirname "$abspath")"
+		: > "$abspath"
+	fi
+
+	mkdir -p "$(dirname "$dst")" "$(dirname "$R$APPLIED/$rel")"
+	if cp -f "$src" "$dst"; then
+		chmod 644 "$dst"
+		cp -f "$src" "$R$APPLIED/$rel"
+		chmod 644 "$R$APPLIED/$rel"
+		LOG "installed icon: $rel"
+	fi
+}
+
+init_defaults() {
+	if [ ! -f "$R/etc/config/pcdn-policy" ] && [ -f "$R$SHARE/defaults/pcdn-policy" ]; then
+		mkdir -p "$R/etc/config"
+		cp -f "$R$SHARE/defaults/pcdn-policy" "$R/etc/config/pcdn-policy"
+		chmod 644 "$R/etc/config/pcdn-policy"
+		LOG "created default /etc/config/pcdn-policy"
+	fi
+	if [ ! -f "$R/etc/devnotes.db" ]; then
+		mkdir -p "$R/etc"
+		: > "$R/etc/devnotes.db"
+	fi
+	chmod 644 "$R/etc/devnotes.db" 2>/dev/null
+
+	OUICFG="$R/etc/config/oui"
+	mkdir -p "$(dirname "$OUICFG")"
+	if [ ! -f "$OUICFG" ] && [ -f "$R$SHARE/defaults/oui" ]; then
+		cp -f "$R$SHARE/defaults/oui" "$OUICFG"
+		chmod 644 "$OUICFG"
+		LOG "created default /etc/config/oui"
+	fi
+	[ -f "$OUICFG" ] || : > "$OUICFG"
+	for pair in \
+		'9E:9D:6C:E9:06:FB|cloud' \
+		'1E:92:DA:05:19:5E|xiaomi' \
+		'2A:F8:E1:F3:3C:31|xunlei' \
+		'2C:B2:1A:FF:24:C2|phicomm' \
+		'AC:B5:7D:84:35:5A|asus'; do
+		mac="${pair%%|*}"
+		vendor="${pair#*|}"
+		if ! grep -qiF "$mac" "$OUICFG" 2>/dev/null; then
+			printf "\nconfig device\n\toption mac '%s'\n\toption vendor '%s'\n" "$mac" "$vendor" >> "$OUICFG"
+		fi
+	done
+	chmod 644 "$OUICFG" 2>/dev/null
+}
+
+do_apply() {
+	[ -d "$R$OVROOT" ] || { LOG "overlay directory missing: $OVROOT"; return 1; }
+	chmod 755 "$R/www/cgi-bin/devnotes" "$R/usr/bin/pcdn-policy-gen.sh" "$R/etc/init.d/pcdn-policy" 2>/dev/null
+	mkdir -p "$R$APPLIED" "$R$BACKUP" "$R$ABSENT"
+	init_defaults
+	for rel in $TARGETS; do apply_core "$rel"; done
+	for icon in $ICONS; do apply_icon "$icon"; done
+	LOG "apply complete"
+}
+
+restore_one() {
+	rel="$1"
+	dst="$R/$rel"
+	app="$R$APPLIED/$rel"
+	bak="$R$BACKUP/$rel"
+	abs="$R$ABSENT/$rel"
+	[ -f "$app" ] || return 0
+	[ -f "$dst" ] || return 0
+	cmp -s "$dst" "$app" || { LOG "keep modified (not restoring): $rel"; return 0; }
+	if [ -f "$bak" ]; then
+		if cp -p "$bak" "$dst"; then
+			LOG "restored original: $rel"
+		fi
+	elif [ -f "$abs" ]; then
+		if [ -z "$R" ] && apk info -W "$dst" >/dev/null 2>&1; then
+			return 0
+		fi
+		if rm -f "$dst"; then
+			LOG "removed added file: $rel"
+		fi
+	fi
+}
+
+do_restore() {
+	for rel in $TARGETS; do restore_one "$rel"; done
+	for icon in $ICONS; do restore_one "www/luci-static/resources/oui/$icon.svg"; done
+	rm -rf "$R$STATE"
+	LOG "restore complete"
+}
+
+do_status() {
+	echo "SHARE=$SHARE STATE=$STATE"
+	for rel in $TARGETS; do
+		dst="$R/$rel"
+		if [ -f "$dst" ]; then
+			printf '%s  target=%s applied=%s\n' "$rel" "$(sha256sum "$dst" | awk '{print $1}')" "$([ -f "$R$APPLIED/$rel" ] && echo yes || echo no)"
+		else
+			printf '%s  target=absent applied=%s\n' "$rel" "$([ -f "$R$APPLIED/$rel" ] && echo yes || echo no)"
+		fi
+	done
+	for icon in $ICONS; do
+		rel="www/luci-static/resources/oui/$icon.svg"
+		printf '%s  exists=%s applied=%s\n' "$rel" "$([ -f "$R/$rel" ] && echo yes || echo no)" "$([ -f "$R$APPLIED/$rel" ] && echo yes || echo no)"
+	done
+}
+
+case "${1:-apply}" in
+	apply) do_apply ;;
+	restore) do_restore ;;
+	status) do_status ;;
+	*) echo "usage: $0 apply|restore|status" >&2; exit 2 ;;
+esac

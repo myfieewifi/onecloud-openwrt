@@ -1,0 +1,118 @@
+{#
+ luci-theme-mobai - header template
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{%
+	import { getuid, getspnam } from 'luci.core';
+
+	const boardinfo = ubus.call('system', 'board') ?? {};
+
+	http.prepare_content('text/html; charset=UTF-8');
+-%}
+
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}">
+	<head>
+		<meta charset="utf-8">
+		<title>{{ striptags(`${boardinfo.hostname ?? '?'}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
+		<script>
+			/* 首帧前决定明暗/侧栏形态/动效，避免亮暗闪烁（与 menu-mobai.js 的键一致） */
+			(function() {
+				var root = document.documentElement,
+				    mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null,
+				    get = function(k, d) {
+					var v = null;
+					try { v = localStorage.getItem(k); } catch (e) {}
+					return (v == null) ? d : v;
+				    };
+
+				var mode = get('mobai.theme', '');
+
+				if (mode !== 'light' && mode !== 'dark' && mode !== 'auto') {
+					var legacy = get('mobai-dark', '');
+					mode = (legacy === 'true') ? 'dark' : (legacy === 'false') ? 'light' : 'auto';
+				}
+
+				var dark = (mode === 'dark') || (mode === 'auto' && mq && mq.matches);
+
+				root.setAttribute('data-theme-mode', mode);
+				root.setAttribute('data-darkmode', dark ? 'true' : 'false');
+				root.setAttribute('data-rail', get('mobai.rail', '0') === '1' ? 'true' : 'false');
+				root.setAttribute('data-motion', get('mobai.motion', 'on') === 'off' ? 'off' : 'on');
+
+				if (mq && mq.addEventListener && mode === 'auto') {
+					mq.addEventListener('change', function(ev) {
+						if (get('mobai.theme', 'auto') === 'auto')
+							root.setAttribute('data-darkmode', ev.matches ? 'true' : 'false');
+					});
+				}
+			})();
+		</script>
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="darkreader-lock">
+		<meta name="theme-color" content="#ffffff">
+		<link rel="preload" href="{{ media }}/fonts/HarmonyOS_Sans_SC_Regular.woff2" as="font" type="font/woff2" crossorigin>
+		<link rel="stylesheet" href="{{ media }}/cascade.css">
+		<link rel="stylesheet" media="only screen and (max-device-width: 854px)" href="{{ media }}/mobile.css" />
+		<link rel="icon" href="{{ media }}/logo_48.png" sizes="48x48">
+		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
+		{% if (dispatched?.css): %}
+		<link rel="stylesheet" href="{{ resource }}/{{ dispatched.css }}">
+		{% endif %}
+		{% if (css): %}
+		<style title="text/css">{{ css }}</style>
+		{% endif %}
+		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
+		<script src="{{ resource }}/cbi.js"></script>
+	</head>
+
+	<body class="lang_{{ dispatcher.lang }} {{ blank_page ? 'mb-plain' : 'mb-shell' }}" data-theme="mobai" data-page="{{ entityencode(join('-', length(ctx.request_path) ? ctx.request_path : ctx.path), true) }}">
+		{% if (!blank_page): %}
+		<header class="mb-topbar">
+			<button class="mb-navtoggle" type="button" aria-label="{{ _('Menu') }}">
+				<span></span><span></span><span></span>
+			</button>
+			<span class="mb-topbar-title">{{ striptags(boardinfo.hostname ?? '?') }}</span>
+		</header>
+
+		<aside class="mb-sidebar" id="mbsidebar">
+			<a class="brand" href="/">
+				<img class="brand-mark" src="{{ media }}/logo.svg" alt="">
+				<span class="brand-name">{{ striptags(boardinfo.hostname ?? '?') }}</span>
+			</a>
+			<ul class="nav" id="topmenu" style="display:none"></ul>
+			<div class="mb-sidebar-foot">
+				<div id="indicators" class="pull-right"></div>
+			</div>
+		</aside>
+		<div class="mb-scrim" id="mbscrim"></div>
+
+		<div id="maincontent" class="container">
+			{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
+				<div class="alert-message warning">
+					<h4>{{ _('No password set!') }}</h4>
+					<p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+					{% if (dispatcher.lookup("admin/system/admin")): %}
+					  <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>
+					{% endif %}
+				</div>
+			{% endif %}
+
+			{% if (boardinfo.rootfs_type == "initramfs"): %}
+				<div class="alert-message warning">
+					<h4>{{ _('System running in recovery (initramfs) mode.') }}</h4>
+					<p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+					<div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>
+				</div>
+			{% endif %}
+
+			<noscript>
+				<div class="alert-message warning">
+					<h4>{{ _('JavaScript required!') }}</h4>
+					<p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p>
+				</div>
+			</noscript>
+
+			<div id="tabmenu" style="display:none"></div>
+		{% endif %}

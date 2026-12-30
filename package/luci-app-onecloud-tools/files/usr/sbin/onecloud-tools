@@ -1,0 +1,120 @@
+#!/bin/sh
+# OneCloud 工具后端：内存释放 + CPU 频率查询/设置
+#
+# 用法（SSH 直接可用，也可被 LuCI 页面通过 rpcd file exec 调）：
+#   onecloud-tools status               输出 key=value（给前端解析）
+#   onecloud-tools ramfree              释放 page cache / dentry / inode
+#   onecloud-tools setgov  <governor>   切调速器并写入 uci
+#   onecloud-tools setfreqmax <kHz>     限最大频率并写入 uci
+#
+# 说明：真正干活的是内核 cpufreq + meson8b 的 OPP 表（96MHz~1536MHz），
+# 本脚本只做校验、写 sysfs 和持久化，不改硬件电压表。
+
+CF=/sys/devices/system/cpu/cpu0/cpufreq
+UCI_CFG=onecloud-tools
+
+meminfo() {
+	awk -v k="$1" '$1 == k":" { print $2; exit }' /proc/meminfo
+}
+
+khz2mhz() {
+	if [ -n "$1" ]; then
+		echo $(($1 / 1000))
+	else
+		echo '-'
+	fi
+}
+
+status() {
+	local total avail gov freqs f
+	total=$(meminfo MemTotal)
+	avail=$(meminfo MemAvailable)
+	[ -n "$total" ] || total=0
+	[ -n "$avail" ] || avail=0
+	echo "mem_total_mb=$((total / 1024))"
+	echo "mem_used_mb=$(((total - avail) / 1024))"
+	echo "mem_avail_mb=$((avail / 1024))"
+
+	if [ -r "$CF/scaling_governor" ]; then
+		echo "governor=$(cat $CF/scaling_governor)"
+		echo "cur_mhz=$(khz2mhz "$(cat $CF/scaling_cur_freq)")"
+		echo "min_mhz=$(khz2mhz "$(cat $CF/scaling_min_freq)")"
+		echo "max_mhz=$(khz2mhz "$(cat $CF/scaling_max_freq)")"
+		echo "hw_min_mhz=$(khz2mhz "$(cat $CF/cpuinfo_min_freq)")"
+		echo "hw_max_mhz=$(khz2mhz "$(cat $CF/cpuinfo_max_freq)")"
+		echo "governors=$(cat $CF/scaling_available_governors)"
+		freqs=""
+		for f in $(cat $CF/scaling_available_frequencies 2>/dev/null); do
+			freqs="$freqs $((f / 1000))"
+		done
+		echo "freqs=$(echo $freqs)"
+	else
+		echo "cpufreq=absent"
+	fi
+}
+
+ramfree() {
+	sync
+	if [ ! -w /proc/sys/vm/drop_caches ]; then
+		echo "drop_caches 不可写"
+		exit 1
+	fi
+	# 3 = page cache + dentries + inodes；正在用的内存不受影响
+	echo 3 > /proc/sys/vm/drop_caches
+	echo "已释放，当前可用 $(($(meminfo MemAvailable) / 1024)) MB"
+}
+
+setgov() {
+	local g="$1"
+	if [ ! -r "$CF/scaling_available_governors" ]; then
+		echo "本机没有 cpufreq"
+		exit 1
+	fi
+	case " $(cat $CF/scaling_available_governors) " in
+		*" $g "*) ;;
+		*)
+			echo "不支持的调速器：$g"
+			exit 1
+			;;
+	esac
+	echo "$g" > "$CF/scaling_governor" || {
+		echo "写入 scaling_governor 失败"
+		exit 1
+	}
+	uci -q set "$UCI_CFG.settings.governor=$g"
+	uci -q commit "$UCI_CFG"
+	echo "governor=$g"
+}
+
+setfreqmax() {
+	local k="$1"
+	if [ ! -r "$CF/scaling_available_frequencies" ]; then
+		echo "本机没有 cpufreq"
+		exit 1
+	fi
+	case " $(cat $CF/scaling_available_frequencies) " in
+		*" $k "*) ;;
+		*)
+			echo "不支持的最大频率：$k kHz"
+			exit 1
+			;;
+	esac
+	echo "$k" > "$CF/scaling_max_freq" || {
+		echo "写入 scaling_max_freq 失败（performance 调速器会锁频，先把调速器换成 schedutil/ondemand）"
+		exit 1
+	}
+	uci -q set "$UCI_CFG.settings.max_freq=$k"
+	uci -q commit "$UCI_CFG"
+	echo "max_khz=$k"
+}
+
+case "$1" in
+	status) status ;;
+	ramfree) ramfree ;;
+	setgov) setgov "$2" ;;
+	setfreqmax) setfreqmax "$2" ;;
+	*)
+		echo "用法: $0 status|ramfree|setgov <governor>|setfreqmax <kHz>"
+		exit 1
+		;;
+esac

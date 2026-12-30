@@ -1,0 +1,15 @@
+{
+	"luci-app-onecloud-tools": {
+		"description": "Grant access to OneCloud tools (free memory / CPU frequency)",
+		"read": {
+			"file": {
+				"/usr/sbin/onecloud-tools": [ "exec" ]
+			}
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/onecloud-tools": [ "exec" ]
+			}
+		}
+	}
+}

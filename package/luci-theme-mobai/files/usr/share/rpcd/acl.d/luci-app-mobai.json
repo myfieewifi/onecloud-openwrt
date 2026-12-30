@@ -1,0 +1,33 @@
+{
+	"luci-app-mobai": {
+		"description": "Read Mobai dashboard telemetry and device notes; manage device internet control",
+		"read": {
+			"file": {
+				"/etc/devnotes.db": [ "read" ]
+			},
+			"ubus": {
+				"mobai": [ "snapshot", "connections", "static_ip_get", "config_export" ],
+				"file": [ "read", "list" ],
+				"luci-rpc": [ "getDHCPLeases" ],
+				"uci": [ "changes", "get" ]
+			},
+			"uci": [ "pcdn-policy" ]
+		},
+		"write": {
+			"ubus": {
+				"mobai": [ "device_save", "static_ip_save", "settings_save", "config_import" ],
+				"file": [ "write", "exec" ],
+				"uci": [ "add", "apply", "confirm", "delete", "order", "rename", "set", "commit" ]
+			},
+			"uci": [ "pcdn-policy" ]
+		}
+	},
+	"luci-app-mobai-nat": {
+		"description": "Run a bounded STUN probe on the configured WAN",
+		"write": {
+			"ubus": {
+				"mobai": [ "nat_start" ]
+			}
+		}
+	}
+}

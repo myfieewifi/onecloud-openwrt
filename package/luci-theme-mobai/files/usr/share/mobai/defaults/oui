@@ -1,0 +1,21 @@
+# Optional exact device overrides for OEM network modules.
+# vendor must match an svg filename in /www/luci-static/resources/oui/
+config device
+	option mac '9E:9D:6C:E9:06:FB'
+	option vendor 'cloud'
+
+config device
+	option mac '1E:92:DA:05:19:5E'
+	option vendor 'xiaomi'
+
+config device
+	option mac '2A:F8:E1:F3:3C:31'
+	option vendor 'xunlei'
+
+config device
+	option mac '2C:B2:1A:FF:24:C2'
+	option vendor 'phicomm'
+
+config device
+	option mac 'AC:B5:7D:84:35:5A'
+	option vendor 'asus'
