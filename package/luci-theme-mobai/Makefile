@@ -23,6 +23,9 @@ define Package/luci-theme-mobai
   TITLE:=Mobai theme for LuCI (sidebar navigation, frosted glass)
   DEPENDS:=+luci-base
   PKGARCH:=all
+  # 25.12（apk）要求包元数据里必须有 VERSION 字段，缺了会直接 error 停编。
+  # luci.mk 里的写法就是 $(PKG_VERSION)-r$(PKG_RELEASE)，这里照抄。
+  VERSION:=$(PKG_VERSION)$(if $(PKG_RELEASE),-r$(PKG_RELEASE))
 endef
 
 define Package/luci-theme-mobai/description
@@ -75,6 +78,9 @@ endef
 define Package/luci-theme-mobai/install
 	$(INSTALL_DIR) $(1)/
 	$(CP) ./files/. $(1)/
+	# $(CP) 保留源文件权限，而本仓库是在 Windows 上提交的，脚本可能没有 +x，
+	# 装上后 init.d/uci-defaults 不会执行，这里显式补执行位。
+	-find $(1)/etc/init.d $(1)/etc/uci-defaults $(1)/usr/bin $(1)/usr/libexec $(1)/www/cgi-bin -type f -exec chmod 0755 {} +
 endef
 
 $(eval $(call BuildPackage,luci-theme-mobai))

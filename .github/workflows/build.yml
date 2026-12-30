@@ -91,6 +91,33 @@ jobs:
           test -f openwrt/package/luci-app-onecloud-tools/Makefile
           test -f openwrt/package/luci-app-onecloud-tools/files/usr/sbin/onecloud-tools
 
+      # 这一关只花几秒，但能拦住 25.12(apk) 最容易踩的坑：
+      # 包元数据缺字段、install 段 copy into itself、脚本丢了可执行位。
+      # 以前这些都要编到 90 分钟才暴露，等于白等。
+      - name: 包元数据预检（秒级，避免白等整轮）
+        run: |
+          set -e
+          fail=0
+          for mk in package/luci-theme-mobai/Makefile package/luci-app-onecloud-tools/Makefile; do
+            test -f "$mk" || { echo "::error::找不到 $mk"; exit 1; }
+            for f in SECTION CATEGORY TITLE VERSION; do
+              grep -qE "^[[:space:]]*$f:=" "$mk" \
+                || { echo "::error::$mk 缺少 $f 字段（apk 打包会直接 error）"; fail=1; }
+            done
+            if grep -qE '\$\(CP\)[[:space:]]+\$\(PKG_BUILD_DIR\)/\*' "$mk"; then
+              echo "::error::$mk 用了 \$(CP) \$(PKG_BUILD_DIR)/*，打包阶段会 copy into itself"; fail=1
+            fi
+          done
+          bad=$(git ls-files -s package | awk '$1=="100644"{print $4}' \
+                | grep -E '/(etc/init\.d|etc/uci-defaults|usr/bin|usr/libexec|www/cgi-bin)/' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::以下脚本在 git 里没有可执行位，装上后不会运行："
+            echo "$bad"
+            fail=1
+          fi
+          [ "$fail" = 0 ] || exit 1
+          echo "包元数据预检通过"
+
       - name: 准备 feeds
         working-directory: ./openwrt
         run: |

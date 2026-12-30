@@ -22,6 +22,8 @@ define Package/luci-app-onecloud-tools
   TITLE:=OneCloud tools (free memory / CPU frequency)
   DEPENDS:=+luci-base
   PKGARCH:=all
+  # 25.12（apk）要求包元数据必须带 VERSION 字段，写法与 luci.mk 一致
+  VERSION:=$(PKG_VERSION)$(if $(PKG_RELEASE),-r$(PKG_RELEASE))
 endef
 
 define Package/luci-app-onecloud-tools/description
