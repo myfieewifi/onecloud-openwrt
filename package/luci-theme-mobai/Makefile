@@ -69,9 +69,12 @@ fi
 exit 0
 endef
 
+# 不要用 $(CP) $(PKG_BUILD_DIR)/* $(1)/：打包阶段 PKG_BUILD_DIR 里会生成
+# ipkg-all/ apk-all/，把它们一起 cp 会报 "copy a directory into itself"。
+# 直接复制本包 files/ 里的静态资源，路径结构完全一致。
 define Package/luci-theme-mobai/install
 	$(INSTALL_DIR) $(1)/
-	$(CP) $(PKG_BUILD_DIR)/* $(1)/
+	$(CP) ./files/. $(1)/
 endef
 
 $(eval $(call BuildPackage,luci-theme-mobai))
