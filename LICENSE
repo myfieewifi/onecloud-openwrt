@@ -19,13 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-party components bundled or downloaded by this build keep their own
-licenses:
-
-- OpenWrt (GPL-2.0), see https://github.com/openwrt/openwrt
-- luci-theme-mobai (Apache-2.0, as declared in the package metadata)
-- nikki / mihomo-meta, dockerd / containerd / runc, cloudflared — see each
-  package's own metadata inside the built firmware manifest.
