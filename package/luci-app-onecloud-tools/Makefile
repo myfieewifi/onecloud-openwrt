@@ -52,7 +52,9 @@ define Package/luci-app-onecloud-tools/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/usr/sbin/onecloud-tools $(1)/usr/sbin/onecloud-tools
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/share/luci/menu.d/luci-app-onecloud-tools.json $(1)/usr/share/luci/menu.d/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/share/rpcd/acl.d/luci-app-onecloud-tools.json $(1)/usr/share/rpcd/acl.d/
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/www/luci-static/resources/view/onecloud/tools.js $(1)/www/luci-static/resources/view/onecloud/tools.js
+	# 整个视图目录一次装进去：视图文件带版本号子目录（onecloud/r20260101/…），
+	# 逐文件写死路径会在换版本号时再挂一次（run #18 就是这么失败的）
+	$(CP) $(PKG_BUILD_DIR)/www/luci-static/resources/view/onecloud/. $(1)/www/luci-static/resources/view/onecloud/
 endef
 
 define Package/luci-app-onecloud-tools/postinst

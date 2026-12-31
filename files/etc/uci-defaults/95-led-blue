@@ -1,0 +1,38 @@
+#!/bin/sh
+# 玩客云三色状态灯：蓝灯常亮 = 系统就绪；绿色、红色熄灭。
+#
+# 上游默认让 green:status 跟 netdev 走（有流量就闪），夜里很吵。
+# 这里统一改成：蓝灯 default-on 常亮，绿/红显式 trigger=none + default=0。
+# 三色灯是同一个 LED 的三个 gpio（DTS leds 节点的 status-blue/green/red），
+# 只要把绿、红拉灭，视觉上就是"纯蓝灯"。
+#
+# 说明：本脚本在首次启动（config_generate 之后）执行一次；/etc/config/system
+# 属于 sysupgrade 保留文件，所以后续升级不会丢这段 LED 配置。
+
+[ -x /sbin/uci ] || exit 0
+
+led_set() {
+	local sec="$1"
+	local name="$2"
+	local sysfs="$3"
+	local trigger="$4"
+	local def="$5"
+
+	uci -q get "system.$sec" >/dev/null 2>&1 || uci -q set "system.$sec=led"
+	uci -q set "system.$sec.name=$name"
+	uci -q set "system.$sec.sysfs=$sysfs"
+	[ -n "$trigger" ] && uci -q set "system.$sec.trigger=$trigger"
+	[ -n "$def" ] && uci -q set "system.$sec.default=$def"
+	return 0
+}
+
+led_set led_blue  blue  blue:status  default-on ""
+led_set led_green green green:status none       0
+led_set led_red   red   red:status   none       0
+
+uci -q commit system
+
+# 立即生效（boot 阶段 led 服务还没跑时也不会报错）
+[ -x /etc/init.d/led ] && /etc/init.d/led restart >/dev/null 2>&1
+
+exit 0
