@@ -202,7 +202,7 @@ jobs:
             exit 1
           fi
 
-      - name: 校验页面修正已进包（CF 隧道/日志页、OneCloud 工具页）
+      - name: 校验页面修正已进包（CF 隧道/日志页、OneCloud 工具页、Docker 一级菜单、鸿蒙字体）
         working-directory: ./openwrt
         run: |
           # 这一步只做提示，不因为路径猜测失败就把整轮编译判死
@@ -221,6 +221,29 @@ jobs:
             echo "OK  tools.js 语法检查通过：$js"
           else
             echo "::warning::tools.js 未找到或语法检查未通过（$js）"
+            ok=0
+          fi
+          # 视图必须用带版本号的文件名，否则浏览器 ?v 缓存会继续吃旧 JS
+          if find build_dir/target-* -name 'log-r20260101.js' -path '*cloudflared*' | grep -q .; then
+            echo "OK  cloudflared 日志视图已用版本化文件名"
+          else
+            echo "::warning::没找到 cloudflared/log-r20260101.js"
+            ok=0
+          fi
+          # Docker 应成为侧边栏一级分类 admin/docker
+          dkmenu=$(find build_dir/target-* -path '*dockerman*' -name 'luci-app-dockerman.json' 2>/dev/null | head -1)
+          if [ -n "$dkmenu" ] && grep -q '"admin/docker"' "$dkmenu" && ! grep -q 'admin/services/dockerman' "$dkmenu"; then
+            echo "OK  Docker 已成为一级菜单：$dkmenu"
+          else
+            echo "::warning::Docker 菜单没改到一级分类（$dkmenu）"
+            ok=0
+          fi
+          # 鸿蒙字体锁定规则必须进主题 CSS
+          css=$(find build_dir/target-* -path '*luci-theme-mobai*' -name cascade.css 2>/dev/null | head -1)
+          if [ -n "$css" ] && grep -q 'typography lock' "$css" && grep -q 'HarmonyOS Sans SC' "$css"; then
+            echo "OK  主题 CSS 含鸿蒙字体锁定：$css"
+          else
+            echo "::warning::主题 CSS 未找到鸿蒙字体锁定（$css）"
             ok=0
           fi
           echo "页面修正校验结束（ok=$ok）"

@@ -4034,3 +4034,64 @@ html[data-darkmode="true"] img[src*="/resources/icons/wireguard.svg"] {
 html[data-darkmode="true"] img[src*="/resources/icons/wireguard_disabled.svg"] {
 	content: url("icons/mobai-icons/dark/wireguard_disabled.svg?h=84990ce3");
 }
+
+/* ---------------------------------------------------------------- typography lock */
+
+/*
+ * 全站字体锁定为内置 HarmonyOS Sans SC（华为鸿蒙字体）。
+ * --mb-font 本身已经指向鸿蒙，但第三方页面/插件动态插入的 DOM 常常自己声明
+ * font-family，会悄悄退回系统默认字体（Windows 上是微软雅黑）。这里对常见容器
+ * 与表单控件显式赋值，保证任何页面看到的都是鸿蒙；图标类（.icon / <i>）与等宽
+ * 区域不做覆盖。
+ */
+html,
+body,
+button,
+input,
+select,
+textarea,
+optgroup,
+option,
+label,
+legend,
+fieldset,
+table,
+thead,
+tbody,
+tr,
+th,
+td,
+.cbi-map,
+.cbi-section,
+.cbi-section-node,
+.cbi-value,
+.cbi-value-title,
+.cbi-value-field,
+.cbi-input-text,
+.cbi-input-password,
+.cbi-input-select,
+.cbi-input-textarea,
+.cbi-button,
+.cbi-dropdown,
+.cbi-dynlist,
+.cbi-tabmenu,
+.cbi-progressbar,
+.table,
+.tr,
+.th,
+.td,
+.ifacebox,
+.alert-message,
+.modal {
+	font-family: var(--mb-font);
+}
+
+/* 等宽区域（日志、配置片段、代码块）继续用等宽栈，末尾兜一层鸿蒙后备 */
+pre,
+code,
+kbd,
+samp,
+tt,
+.luci-log {
+	font-family: var(--mb-mono);
+}
