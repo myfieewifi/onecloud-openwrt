@@ -1,0 +1,15 @@
+# 青龙面板（qinglong / qinglong1 两个容器）的宿主侧数据目录。
+# 这两个目录挂在 rootfs 上（不是独立分区），sysupgrade 会用新镜像整块替换 rootfs，
+# 不在本白名单里的路径会连带丢失（2026-12-31 那次升级就把 /root/ql、/root/ql1 清空了）。
+#
+# 只保留"重建成本高"的部分：任务配置、数据库、依赖清单、自建脚本。
+# repo/（拉取的脚本仓库）、log/（运行日志）不保留，容器起来后可以重新同步。
+# 合计约 105 MB，sysupgrade 会先打包进 /tmp（500 MB tmpfs），留有余量。
+/root/ql/config
+/root/ql/db
+/root/ql/deps
+/root/ql/scripts
+/root/ql1/config
+/root/ql1/db
+/root/ql1/deps
+/root/ql1/scripts
