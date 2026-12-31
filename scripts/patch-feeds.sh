@@ -9,8 +9,8 @@
 #      上游把日志塞进 textarea.innerHTML，textarea 只认 .value，所以日志永远空白。
 #   3) cloudflared 的 init 脚本把 stderr 丢给 procd：每行 INFO 都被记成 daemon.err，
 #      syslog 里全是假报错（实测 255 条）。日志本来已经写 --logfile，这里关掉 stderr。
-#   4) Dockerman 挂在「服务 → Dockerman JS」下：把菜单整棵挪到一级分类 "Docker"，
-#      二级项中文化，让它在侧边栏和「网络 / 服务」同级。
+#   4) Dockerman 独立成「服务 → Docker」分类（admin/services/docker，下面保留多个二级分类），
+#      二级项中文化；上游用 emoji 当操作图标，这里换成中文文字版 common.js（换文件名也顺手破缓存）。
 #
 # 为什么视图文件带版本号（r20260101）：
 #   LuCI 视图 URL 形如 /luci-static/resources/view/cloudflared/log.js?v=26.363.61380~1d5ca2b，
@@ -73,11 +73,18 @@ else
 	echo "::warning::没找到 cloudflared 服务脚本的 stderr 开关，跳过（不影响编译）"
 fi
 
-# ---------------------------------------------------------------- 3. Dockerman 提为一级分类
+# ---------------------------------------------------------------- 3. Dockerman：留在「服务」下 + 去 emoji
+# 口径（用户）：Docker 是「服务」下面的一个分类（admin/services/docker），其下仍然保留
+# 概览/设置/容器/镜像/网络/存储卷/事件这些二级分类；页面不要 emoji 图标。
+# 上游 Dockerman 的 JS 版把每个操作图标写成 emoji（✂️ ▶️ ⏹️ ❌ …），在墨白这种极简主题里
+# 很脏，这里整表换成中文文字，同时换文件名以破浏览器缓存（?v 只跟 luci-base 版本走）。
+DKRES="$DK/htdocs/luci-static/resources"
 DKMENU="$(find "$DK" -path '*menu.d*' -name 'luci-app-dockerman.json' | head -1)"
 [ -n "$DKMENU" ] || { echo "::error::找不到 dockerman 的 menu.d json"; exit 1; }
+[ -d "$DKRES/dockerman" ] || { echo "::error::找不到 dockerman 资源目录：$DKRES/dockerman"; exit 1; }
 
-sed -i 's#admin/services/dockerman#admin/docker#g' "$DKMENU"
+sed -i 's#admin/services/dockerman#admin/services/docker#g' "$DKMENU"
+sed -i 's#"admin/docker#"admin/services/docker#g' "$DKMENU"
 sed -i 's#"title": "Dockerman JS"#"title": "Docker"#' "$DKMENU"
 sed -i \
 	-e 's#"title": "Overview"#"title": "概览"#' \
@@ -88,13 +95,39 @@ sed -i \
 	-e 's#"title": "Volumes"#"title": "存储卷"#' \
 	-e 's#"title": "Events"#"title": "事件"#' "$DKMENU"
 
-grep -q '"admin/docker"' "$DKMENU" || { echo "::error::Docker 没提到一级分类"; exit 1; }
-if grep -q 'admin/services/dockerman' "$DKMENU"; then
-	echo "::error::菜单里还有残留的 admin/services/dockerman"
+grep -q '"admin/services/docker"' "$DKMENU" || { echo "::error::Docker 没挂到「服务」下"; exit 1; }
+if grep -q '"admin/docker"' "$DKMENU"; then
+	echo "::error::菜单里还留着一级分类 admin/docker"
 	exit 1
 fi
-grep -q '"title": "Docker"' "$DKMENU" || { echo "::error::Docker 一级标题没改"; exit 1; }
-echo "Dockerman 菜单已改到一级分类 admin/docker"
+grep -q '"title": "Docker"' "$DKMENU" || { echo "::error::Docker 标题没改"; exit 1; }
+echo "Dockerman 菜单已在「服务」下：admin/services/docker"
+
+# 页面里写死的跳转地址一起改，否则页内链接会 404
+mapfile -t DKPATH < <(grep -rl 'admin/services/dockerman' "$DKRES" 2>/dev/null || true)
+for f in "${DKPATH[@]}"; do
+	[ -f "$f" ] || continue
+	sed -i 's#admin/services/dockerman#admin/services/docker#g' "$f"
+done
+
+# 去 emoji：用 overlay 里改好的 common 覆盖，并让所有视图的 require 指向新文件名
+DKC="$ROOT/overlay/luci-app-dockerman/common-$VER.js"
+[ -f "$DKC" ] || { echo "::error::缺少去 emoji 的覆盖文件 $DKC"; exit 1; }
+cp -f "$DKC" "$DKRES/dockerman/common-$VER.js"
+grep -q 'onecloud-fix' "$DKRES/dockerman/common-$VER.js" || { echo "::error::common 覆盖文件缺 onecloud-fix 标记"; exit 1; }
+if grep -qP '[\x{1F000}-\x{1FAFF}]|[\x{2600}-\x{27BF}]|[\x{2B00}-\x{2BFF}]' "$DKRES/dockerman/common-$VER.js"; then
+	echo "::error::去 emoji 后的 common 里仍有 emoji 残留"
+	exit 1
+fi
+
+mapfile -t DKREQ < <(grep -rl 'dockerman\.common' "$DKRES" 2>/dev/null || true)
+for f in "${DKREQ[@]}"; do
+	[ -f "$f" ] || continue
+	sed -i "s#dockerman\.common\([^-]\)#dockerman.common-$VER\1#g" "$f"
+done
+DKREQN="$(grep -rl "dockerman\.common-$VER" "$DKRES" 2>/dev/null | wc -l || true)"
+echo "已把 $DKREQN 个视图的 require 指向 dockerman/common-$VER.js"
+[ "$DKREQN" -ge 8 ] || { echo "::error::require 改名数量异常：$DKREQN"; exit 1; }
 
 # 让这几个包在本轮 make 里一定会重新打包，不吃旧的构建残留
 touch "$CF/Makefile"

@@ -202,7 +202,7 @@ jobs:
             exit 1
           fi
 
-      - name: 校验页面修正已进包（CF 隧道/日志页、OneCloud 工具页、Docker 一级菜单、鸿蒙字体）
+      - name: 校验页面修正已进包（CF 隧道/日志页、OneCloud 工具页、Docker 服务下菜单与去 emoji、鸿蒙字体）
         working-directory: ./openwrt
         run: |
           # 这一步只做提示，不因为路径猜测失败就把整轮编译判死
@@ -230,12 +230,26 @@ jobs:
             echo "::warning::没找到 cloudflared/log-r20260101.js"
             ok=0
           fi
-          # Docker 应成为侧边栏一级分类 admin/docker
+          # Docker 应在「服务」下作为独立分类（admin/services/docker），下面仍保留多个二级分类
           dkmenu=$(find build_dir/target-* -path '*dockerman*' -name 'luci-app-dockerman.json' 2>/dev/null | head -1)
-          if [ -n "$dkmenu" ] && grep -q '"admin/docker"' "$dkmenu" && ! grep -q 'admin/services/dockerman' "$dkmenu"; then
-            echo "OK  Docker 已成为一级菜单：$dkmenu"
+          if [ -n "$dkmenu" ] && grep -q '"admin/services/docker"' "$dkmenu" && ! grep -q '"admin/docker"' "$dkmenu" && ! grep -q 'admin/services/dockerman' "$dkmenu"; then
+            echo "OK  Docker 已挂在服务下：admin/services/docker"
           else
-            echo "::warning::Docker 菜单没改到一级分类（$dkmenu）"
+            echo "::warning::Docker 菜单位置不对（$dkmenu）"
+            ok=0
+          fi
+          # Dockerman 的 emoji 图标必须换成中文文字（新文件名 common-r20260101.js 同时破缓存）
+          dkc=$(find build_dir/target-* -path '*dockerman*' -name 'common-r20260101.js' 2>/dev/null | head -1)
+          if [ -n "$dkc" ] && grep -q 'onecloud-fix' "$dkc" && ! grep -qP '[\x{1F000}-\x{1FAFF}]|[\x{2600}-\x{27BF}]' "$dkc"; then
+            echo "OK  Dockerman 图标已换成文字：$dkc"
+          else
+            echo "::warning::Dockerman 去 emoji 的 common 没进包（$dkc）"
+            ok=0
+          fi
+          if grep -rls 'dockerman\.common-r20260101' build_dir/target-*/luci-static/resources/view/dockerman/ 2>/dev/null | grep -q .; then
+            echo "OK  Dockerman 视图已指向 common-r20260101"
+          else
+            echo "::warning::Dockerman 视图的 require 没改名"
             ok=0
           fi
           # 鸿蒙字体锁定规则必须进主题 CSS
