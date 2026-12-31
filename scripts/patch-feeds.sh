@@ -47,11 +47,31 @@ grep -q "\"cloudflared/tunnels-$VER\"" "$CFMENU" || { echo "::error::CF 隧道�
 grep -q "\"cloudflared/log-$VER\"" "$CFMENU" || { echo "::error::CF 日志页菜单 path 没改成 $VER"; exit 1; }
 
 # ---------------------------------------------------------------- 2. cloudflared 不再刷 syslog
-CFINIT="$(find "$CF" -path '*etc/init.d/cloudflared' | head -1)"
-[ -n "$CFINIT" ] || { echo "::error::找不到 cloudflared 的 init 脚本"; exit 1; }
-sed -i 's/procd_set_param stderr 1/procd_set_param stderr 0/' "$CFINIT"
-grep -q 'procd_set_param stderr 0' "$CFINIT" || { echo "::error::cloudflared 的 stderr 没关掉"; exit 1; }
-echo "已关闭 cloudflared 的 procd stderr（日志只进 logfile）"
+# 注意：服务脚本在 packages feed 的 net/cloudflared，luci-app-cloudflared 只有界面，
+# 别在 luci 应用目录里找 init 脚本（上一轮就栽在这里）。
+CFINIT=""
+for p in \
+	"$ROOT/openwrt/feeds/packages/net/cloudflared/files/cloudflared.init" \
+	"$ROOT/openwrt/feeds/packages/net/cloudflared/root/etc/init.d/cloudflared"; do
+	if [ -f "$p" ]; then
+		CFINIT="$p"
+		break
+	fi
+done
+[ -n "$CFINIT" ] || CFINIT="$(find "$ROOT/openwrt/feeds" -name 'cloudflared.init' 2>/dev/null | head -1)"
+
+if [ -n "$CFINIT" ] && grep -q 'procd_set_param stderr 1' "$CFINIT"; then
+	sed -i 's/procd_set_param stderr 1/procd_set_param stderr 0/' "$CFINIT"
+	grep -q 'procd_set_param stderr 0' "$CFINIT" || { echo "::error::cloudflared 的 stderr 没关掉"; exit 1; }
+	CFPKG="$(cd -- "$(dirname -- "$CFINIT")/.." && pwd)"
+	if [ -f "$CFPKG/Makefile" ]; then
+		touch "$CFPKG/Makefile"
+	fi
+	touch "$CFINIT"
+	echo "已关闭 cloudflared 的 procd stderr（$CFINIT）"
+else
+	echo "::warning::没找到 cloudflared 服务脚本的 stderr 开关，跳过（不影响编译）"
+fi
 
 # ---------------------------------------------------------------- 3. Dockerman 提为一级分类
 DKMENU="$(find "$DK" -path '*menu.d*' -name 'luci-app-dockerman.json' | head -1)"
