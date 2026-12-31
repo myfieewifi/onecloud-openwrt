@@ -1,0 +1,35 @@
+#!/bin/sh
+# 让 Docker 容器的出网流量走 Nikki(mihomo) 的透明代理。
+#
+# 背景：Nikki 只劫持 lan 入站（uci nikki.proxy.lan_inbound_interface='lan'，
+# 生成的 nft set lan_inbound_device 里只有 br-lan），docker0 网桥上的容器
+# 流量不在劫持范围。容器的出网因此是"裸连"，Telegram / 境外 API 直接超时，
+# 而且容器的 resolv.conf 指向 8.8.8.8，拿到的还是被污染的 IPv6 地址。
+#
+# 这里给 docker0 单独挂一条 redirect 链：
+#   1) 内网/回环目标放行（容器访问宿主、NAS 之类不被劫持）
+#   2) 53 端口劫持到 mihomo 的 DNS(:1053)，容器拿到 fake-ip
+#   3) 其余 TCP 劫持到 mihomo 的 redirect 口(:7892)，按规则分流
+#
+# Nikki 重载时会 nft -f 整表重建，自定义链会丢，所以这里常驻守护、定期补回。
+
+NFT=/usr/sbin/nft
+RESERVED='{ 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.17.0.0/16, 192.168.0.0/16 }'
+
+apply() {
+	$NFT list table inet nikki >/dev/null 2>&1 || return 1
+	$NFT list chain inet nikki dstnat 2>/dev/null | grep -q 'jump docker_redirect' && return 0
+
+	$NFT add chain inet nikki docker_redirect 2>/dev/null
+	$NFT flush chain inet nikki docker_redirect 2>/dev/null
+	$NFT add rule inet nikki docker_redirect ip daddr "$RESERVED" return 2>/dev/null
+	$NFT add rule inet nikki docker_redirect meta l4proto '{ tcp, udp }' th dport 53 redirect to :1053 2>/dev/null
+	$NFT add rule inet nikki docker_redirect meta l4proto tcp redirect to :7892 2>/dev/null
+	$NFT add rule inet nikki dstnat iifname 'docker0' jump docker_redirect 2>/dev/null
+	return 0
+}
+
+while true; do
+	apply >/dev/null 2>&1
+	sleep 15
+done

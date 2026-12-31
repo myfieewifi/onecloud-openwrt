@@ -1,0 +1,10 @@
+#!/bin/sh
+# 启用 Docker 走 Nikki 透明代理的守护进程。
+# 单独一个 uci-defaults，不放进 99-onecloud：后者在 initialized=1 时会直接
+# exit 0，升级后不会再执行。
+command -v nft >/dev/null 2>&1 || exit 0
+[ -x /etc/init.d/nikki-docker-proxy ] || exit 0
+chmod +x /usr/sbin/nikki-docker-proxy 2>/dev/null
+/etc/init.d/nikki-docker-proxy enable
+/etc/init.d/nikki-docker-proxy restart
+exit 0
